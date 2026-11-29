@@ -24,9 +24,12 @@ jobs:
       - run: pnpm --filter @voicemate/server exec playwright-core install --with-deps chromium
       # Ubuntu withholds the user namespaces Chromium's sandbox needs. The tests keep the sandbox on.
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      # The runner's crash-dump service holds on to a crashed page's process, and until it lets go Chromium
+      # does not report the crash the page-crash test waits for. So no dumps while the tests run.
+      - run: sudo sysctl -w kernel.core_pattern=core
       - run: pnpm lint
       - run: pnpm typecheck
-      - run: pnpm test
+      - run: ulimit -c 0 && pnpm test
       - run: pnpm build
       - run: bash docker/scripts-test.sh
 
