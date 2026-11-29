@@ -16,6 +16,10 @@ export interface Config {
   host: string;
   port: number;
   logLevel: string;
+  /** Adral model id used for chat. */
+  model: string;
+  /** Host names the chat routes answer to. */
+  allowedHosts: string[];
   /** Valid values only; a missing or invalid key is absent. */
   values: Partial<Record<RequiredKey, string>>;
   states: Record<RequiredKey, KeyState>;
@@ -31,6 +35,8 @@ const URL_PROTOCOLS: Partial<Record<RequiredKey, string[]>> = {
   LIVEKIT_URL: ["ws:", "wss:", "http:", "https:"],
 };
 
+const LOOPBACK = ["localhost", "127.0.0.1", "[::1]"];
+
 const LOG_LEVELS = ["fatal", "error", "warn", "info", "debug", "trace", "silent"];
 
 /** Blank, or a template such as "[PASTE BASE URL]" or "<your-key>" nobody has filled in. */
@@ -44,7 +50,10 @@ function check(key: RequiredKey, value: string): KeyState {
   if (protocols) {
     try {
       const url = new URL(value);
-      return protocols.includes(url.protocol) && url.hostname ? "ok" : "invalid";
+      if (!protocols.includes(url.protocol) || !url.hostname || url.username || url.password) return "invalid";
+      // The key is sent to this address, so plain http is only for a server on this machine.
+      if (key === "ADRAL_API_BASE_URL" && url.protocol === "http:" && !LOOPBACK.includes(url.hostname)) return "invalid";
+      return "ok";
     } catch {
       return "invalid";
     }
@@ -78,12 +87,23 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     else warnings.push("LOG_LEVEL is not recognised; using info.");
   }
 
+  let model = "adral/fast";
+  const rawModel = (env.ADRAL_MODEL ?? "").trim();
+  if (rawModel) {
+    if (/^[A-Za-z0-9._:/-]{1,100}$/.test(rawModel)) model = rawModel;
+    else warnings.push("ADRAL_MODEL is not a valid model id; using adral/fast.");
+  }
+
+  const extraHosts = (env.ALLOWED_HOSTS ?? "").split(",").map((host) => host.trim().toLowerCase()).filter(Boolean);
+
   const missing = REQUIRED_KEYS.filter((key) => states[key] === "missing");
   const invalid = REQUIRED_KEYS.filter((key) => states[key] === "invalid");
   return {
     host: (env.HOST ?? "").trim() || "127.0.0.1",
     port,
     logLevel,
+    model,
+    allowedHosts: [...LOOPBACK, ...extraHosts],
     values,
     states,
     missing,

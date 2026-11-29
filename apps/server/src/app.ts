@@ -1,5 +1,10 @@
 import Fastify, { type FastifyInstance } from "fastify";
+import { chatRoutes } from "./chat.js";
 import type { Config, KeyState, RequiredKey } from "./config.js";
+import { AdralClient } from "./llm/client.js";
+import { ConversationStore } from "./llm/conversation.js";
+import type { CompletionClient } from "./llm/types.js";
+import type { Lookup } from "./tools/url-guard.js";
 
 export interface HealthResponse {
   /** "degraded": the process is healthy but cannot do its job until configuration is fixed. */
@@ -16,9 +21,14 @@ export interface HealthResponse {
   };
 }
 
-export const VERSION = "0.1.0";
+export const VERSION = "0.2.0";
 
-export function buildApp(config: Config): FastifyInstance {
+export interface AppOptions {
+  client?: CompletionClient;
+  lookup?: Lookup;
+}
+
+export function buildApp(config: Config, options: AppOptions = {}): FastifyInstance {
   const app = Fastify({
     logger: config.logLevel === "silent" ? false : { level: config.logLevel },
   });
@@ -41,6 +51,11 @@ export function buildApp(config: Config): FastifyInstance {
       },
     };
   });
+
+  // Chat needs only the Adral settings; LiveKit ones may still be missing.
+  const { ADRAL_API_KEY: apiKey, ADRAL_API_BASE_URL: baseUrl } = config.values;
+  const client = options.client ?? (apiKey && baseUrl ? new AdralClient({ apiKey, baseUrl, model: config.model }) : null);
+  chatRoutes(app, { client, store: new ConversationStore(), allowedHosts: config.allowedHosts, lookup: options.lookup });
 
   return app;
 }

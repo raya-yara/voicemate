@@ -20,7 +20,7 @@ export type ConversationAction =
   | { type: "new" }
   | { type: "open"; id: string }
   | { type: "clear" }
-  | { type: "add"; messages: Pick<Message, "role" | "text">[] };
+  | { type: "add"; id: string; messages: Pick<Message, "role" | "text">[] };
 
 let counter = 0;
 // Not crypto.randomUUID: it only exists in secure contexts, and these ids are only local keys.
@@ -59,12 +59,17 @@ export function reducer(state: ConversationState, action: ConversationAction): C
     }
     case "open":
       return state.conversations.some((c) => c.id === action.id) ? { ...state, activeId: action.id } : state;
-    case "clear":
-      return replace({ ...current, messages: [], updatedAt: Date.now() });
+    case "clear": {
+      // A new id too, so a reply still arriving for the old one has nowhere to land.
+      const next = blank();
+      return { conversations: state.conversations.map((c) => (c.id === current.id ? next : c)), activeId: next.id };
+    }
     case "add": {
       const now = Date.now();
       const added = action.messages.map((m) => ({ ...m, id: newId(), at: now }));
-      return replace({ ...current, messages: [...current.messages, ...added], updatedAt: now });
+      const target = state.conversations.find((c) => c.id === action.id);
+      if (!target || added.length === 0) return state;
+      return replace({ ...target, messages: [...target.messages, ...added], updatedAt: now });
     }
   }
 }

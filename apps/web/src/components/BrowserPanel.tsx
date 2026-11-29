@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { Plan } from "../chat";
 import type { Health } from "../health";
 import { Icon } from "./Icon";
 
@@ -45,7 +46,32 @@ function SetupBanner({ health, recheck }: { health: Health; recheck: () => Promi
   );
 }
 
-export function BrowserPanel({ view, health, recheck }: { view: BrowserView | null; health: Health; recheck: () => Promise<void> }) {
+function Plans({ plans }: { plans: Plan[] }) {
+  if (plans.length === 0) return null;
+  return (
+    <ul className="plans" aria-label="Planned actions">
+      {plans.map((plan) => (
+        <li key={plan.id} data-state={plan.state}>
+          <strong>{plan.state === "planned" ? "Planned, not run" : "Blocked"}</strong>
+          <code>{plan.name}</code>
+          <span>{plan.state === "planned" ? plan.summary : plan.reason}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+interface Props {
+  view: BrowserView | null;
+  plans: Plan[];
+  health: Health;
+  recheck: () => Promise<void>;
+}
+
+export function BrowserPanel({ view, plans, health, recheck }: Props) {
+  const planned = plans.filter((plan) => plan.state === "planned").length;
+  const blocked = plans.length - planned;
+  const summary = [planned && `${planned} planned`, blocked && `${blocked} blocked`].filter(Boolean).join(", ");
   // No session can be controlled yet, so the controls show their state but stay disabled.
   const loading = view?.loading ?? false;
   return (
@@ -62,8 +88,9 @@ export function BrowserPanel({ view, health, recheck }: { view: BrowserView | nu
         <span className="title">{view?.title || "No page"}</span>
         <span className="spacer" />
         <span className="indicator" data-on={loading}>{loading ? "Loading" : "Not loading"}</span>
-        <span className="indicator" data-on={!!view?.action} role="status">{view?.action ?? "No action"}</span>
+        <span className="indicator" data-on={!!view?.action || plans.length > 0} role="status">{view?.action || summary || "No action"}</span>
       </div>
+      <Plans plans={plans} />
       <SetupBanner health={health} recheck={recheck} />
       <div className="viewport">
         <div className="empty">

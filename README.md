@@ -1,11 +1,13 @@
 # Adral VoiceMate
 
-A voice and browser assistant workspace. **Phase 1 (foundation)**: the interface, the server's
-configuration checks, and the Docker setup. It does not yet call Adral AI, LiveKit, speech models or
-a browser; messages you type are kept in your own browser and are not sent anywhere.
+A voice and browser assistant workspace. Typed messages are answered by Adral AI and stream into the
+left panel. Browser tool calls are validated and shown as plans on the right, but **not run**: there
+is no browser, speech or LiveKit connection yet.
 
 ```
-apps/server              Node.js + TypeScript + Fastify: config validation, GET /health
+apps/server              Node.js + TypeScript + Fastify
+  src/llm                Adral client, conversation history, the turn loop
+  src/tools              Browser tool registry and URL guard
 apps/web                 React + TypeScript + Vite: the two-panel workspace
 adral-chrome-extension   The original extension, unchanged by this work
 docker-compose.yml       For deployment: runs both apps with health checks
@@ -18,7 +20,9 @@ Copy `.env.example` to `.env` and fill it in. **This repository is public: never
 | Variable | Purpose |
 | --- | --- |
 | `ADRAL_API_KEY` | Adral AI credential |
-| `ADRAL_API_BASE_URL` | Adral AI base URL, http(s) |
+| `ADRAL_API_BASE_URL` | Adral Developer API, `https://adral.ai/api/v1` |
+| `ADRAL_MODEL` | Optional model id, default `adral/fast` |
+| `ALLOWED_HOSTS` | Optional extra host names the server answers to |
 | `LIVEKIT_URL` | LiveKit server, ws(s) or http(s) |
 | `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | LiveKit credentials |
 
@@ -56,6 +60,23 @@ docker compose up --build
 
 Web: http://localhost:8080. Server: http://localhost:3001/health. Change the ports with `WEB_PORT`
 and `SERVER_PORT` in `.env`.
+
+## Security
+
+- **There is no sign-in.** Anyone who can reach the server can spend your Adral tokens, so ports are
+  published on this machine only. Put authentication in front before exposing it.
+- The API key stays in the server. Requests from other sites and unknown hosts are refused.
+- Messages are sent to Adral. Conversations are kept in your browser, and in the server's memory
+  until it restarts.
+- Tool calls must match a strict schema. URLs must be http(s) and public: local, private and metadata
+  addresses are blocked, including names that resolve to them. DNS can change after that check, so
+  the browser phase must check every connection again.
+
+## Chat API
+
+`POST /chat` with `{ conversationId, text, history }` answers with server-sent events: `start`,
+`text`, `tool` (`planned` or `refused`), then one `done` or `error`. `POST /chat/:id/cancel` stops a
+reply; `DELETE /conversations/:id` forgets a conversation.
 
 ## GET /health
 

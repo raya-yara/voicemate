@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type Dispatch, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type KeyboardEvent } from "react";
 import { active, titleOf, type ConversationAction, type ConversationState } from "../conversations";
 import type { VoiceStatus } from "../status";
+import type { Live } from "../useChat";
 import { Icon } from "./Icon";
 import { StatusBadge, Waveform } from "./Voice";
 
@@ -8,25 +9,38 @@ interface Props {
   state: ConversationState;
   dispatch: Dispatch<ConversationAction>;
   status: VoiceStatus;
-  onStop: () => void;
+  live: Live | null;
+  onSend: (text: string) => void;
+  onCancel: () => void;
+  onClear: () => void;
+  onStopSpeaking: () => void;
   theme: "light" | "dark";
   onToggleTheme: () => void;
 }
 
-const NOT_CONNECTED = "Saved here, but not sent: replies from Adral AI arrive in a later phase.";
+const MAX_TEXT = 8000;
 
-export function ChatPanel({ state, dispatch, status, onStop, theme, onToggleTheme }: Props) {
+export function ChatPanel({ state, dispatch, status, live, onSend, onCancel, onClear, onStopSpeaking, theme, onToggleTheme }: Props) {
   const conversation = active(state);
   const [drawer, setDrawer] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [draft, setDraft] = useState("");
-  const end = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const following = useRef(true);
   const input = useRef<HTMLTextAreaElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
 
-  useEffect(() => {
-    end.current?.scrollIntoView({ block: "end" });
-  }, [conversation.id, conversation.messages.length]);
+  const here = live?.conversationId === conversation.id ? live : null;
+
+  // Opening a conversation or sending a message goes to the end. While a reply streams, follow it
+  // unless the reader has scrolled up.
+  useLayoutEffect(() => {
+    following.current = true;
+  }, [conversation.id]);
+  useLayoutEffect(() => {
+    const box = list.current;
+    if (box && following.current) box.scrollTop = box.scrollHeight;
+  }, [conversation.id, conversation.messages.length, here?.text]);
 
   // A pending "Clear?" must never apply to a different conversation.
   useEffect(() => setConfirming(false), [conversation.id]);
@@ -37,6 +51,8 @@ export function ChatPanel({ state, dispatch, status, onStop, theme, onToggleThem
     box.style.height = "auto";
     box.style.height = `${Math.min(box.scrollHeight, 140)}px`;
   }, [draft]);
+
+  const tooLong = draft.trim().length > MAX_TEXT;
 
   const closeDrawer = () => {
     setDrawer(false);
@@ -49,8 +65,9 @@ export function ChatPanel({ state, dispatch, status, onStop, theme, onToggleThem
   };
   const send = () => {
     const text = draft.trim();
-    if (!text) return;
-    dispatch({ type: "add", messages: [{ role: "user", text }, { role: "notice", text: NOT_CONNECTED }] });
+    if (!text || live || text.length > MAX_TEXT) return;
+    following.current = true;
+    onSend(text);
     setDraft("");
   };
   const onInputKey = (event: KeyboardEvent) => {
@@ -72,7 +89,7 @@ export function ChatPanel({ state, dispatch, status, onStop, theme, onToggleThem
         {confirming ? (
           <span className="confirm" role="group" aria-label="Clear this conversation?">
             <span>Clear?</span>
-            <button className="text danger" autoFocus onClick={() => { dispatch({ type: "clear" }); setConfirming(false); }}>Clear</button>
+            <button className="text danger" autoFocus onClick={() => { onClear(); setConfirming(false); }}>Clear</button>
             <button className="text" onClick={() => setConfirming(false)}>Cancel</button>
           </span>
         ) : (
@@ -88,11 +105,14 @@ export function ChatPanel({ state, dispatch, status, onStop, theme, onToggleThem
         </button>
       </header>
 
-      <div className="messages" role="log" aria-label="Messages" tabIndex={0}>
+      <div ref={list} className="messages" role="log" aria-label="Messages" aria-busy={!!here} tabIndex={0}
+        onScroll={({ currentTarget: box }) => {
+          following.current = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+        }}>
         {conversation.messages.length === 0 ? (
           <div className="empty">
             <h2>What should we do?</h2>
-            <p>Type a request below. Voice and browsing are added in later phases.</p>
+            <p>Type a question or request below. Voice and browser control are added in later phases.</p>
           </div>
         ) : (
           <ol>
@@ -102,26 +122,38 @@ export function ChatPanel({ state, dispatch, status, onStop, theme, onToggleThem
                 {message.text}
               </li>
             ))}
+            {here && (
+              <li data-role="assistant" data-live="true" aria-live="off">
+                <span className="sr-only">VoiceMate: </span>
+                {here.text || <span className="waiting" role="img" aria-label="Waiting for a reply"><i /><i /><i /></span>}
+              </li>
+            )}
           </ol>
         )}
-        <div ref={end} />
       </div>
 
       <footer className="composer">
         <div className="voice">
           <StatusBadge status={status} />
           <Waveform status={status} />
-          <button className="text stop" onClick={onStop} disabled={status !== "Speaking"}>
+          <button className="text stop" onClick={onStopSpeaking} disabled={status !== "Speaking"}>
             <Icon name="stop" size={15} /> Stop speaking
           </button>
         </div>
+        {tooLong && (
+          <p className="toolong" role="alert">Too long to send. The limit is {MAX_TEXT.toLocaleString()} characters.</p>
+        )}
         <div className="entry">
           <textarea ref={input} rows={1} value={draft} placeholder="Message VoiceMate" aria-label="Message VoiceMate"
             onChange={(event) => setDraft(event.target.value)} onKeyDown={onInputKey} />
           <button className="icon mic" disabled aria-label="Microphone (not available yet)" title="Voice input arrives in a later phase">
             <Icon name="mic" />
           </button>
-          <button className="icon send" onClick={send} disabled={!draft.trim()} aria-label="Send" title="Send"><Icon name="send" /></button>
+          {live ? (
+            <button className="icon send" onClick={onCancel} aria-label="Stop reply" title="Stop reply"><Icon name="stop" /></button>
+          ) : (
+            <button className="icon send" onClick={send} disabled={!draft.trim() || tooLong} aria-label="Send" title="Send"><Icon name="send" /></button>
+          )}
         </div>
       </footer>
 
