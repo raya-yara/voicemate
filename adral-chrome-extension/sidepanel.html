@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Adral</title>
+    <link rel="stylesheet" href="sidepanel.css" />
+    <script type="module" src="sidepanel.js"></script>
+  </head>
+  <body data-view="loading">
+    <header class="bar">
+      <button id="home" class="brand-button" type="button" title="New chat">
+        <img class="logo" src="icons/adral-mark.svg" alt="" width="18" height="18" />
+        <span class="brand">Adral</span>
+      </button>
+      <select id="model" class="model" title="Model" aria-label="Model" hidden></select>
+      <span class="spacer"></span>
+      <button id="tasks-button" class="icon-button" type="button" title="Tasks and schedules"
+        aria-label="Tasks and schedules" data-signed-in><span id="running-count" class="count" hidden></span></button>
+      <button id="new-chat" class="icon-button" type="button" title="New chat" aria-label="New chat" data-signed-in></button>
+      <button id="menu-button" class="icon-button" type="button" title="Menu" aria-label="Menu"
+        aria-haspopup="true" aria-expanded="false"></button>
+      <div id="menu" class="menu" role="menu" hidden>
+        <p class="menu-note" id="menu-account"></p>
+        <button type="button" role="menuitem" id="menu-settings">Settings</button>
+        <button type="button" role="menuitem" id="menu-plan" data-signed-in>Plan &amp; credits</button>
+        <button type="button" role="menuitem" id="menu-open">Open Adral</button>
+        <button type="button" role="menuitem" id="menu-sign-out" class="danger" data-signed-in>Sign out</button>
+      </div>
+    </header>
+
+    <section class="view view-loading" aria-busy="true">
+      <span class="spinner" aria-label="Loading"></span>
+    </section>
+
+    <section class="view view-signed-out">
+      <div class="welcome">
+        <img src="icons/adral-mark.svg" alt="" width="56" height="56" class="welcome-logo" />
+        <h1>Adral</h1>
+        <p class="lede">Intelligence that finishes the work — in the browser you’re already in. Adral reads the page, clicks, types, and navigates across tabs, in the background, or on a schedule.</p>
+        <p id="sign-in-message" class="notice" hidden></p>
+        <button id="sign-in" class="primary" type="button">Sign in to Adral</button>
+        <p id="sign-in-waiting" class="waiting" hidden>
+          <span class="spinner small"></span> Finish signing in on the Adral tab. This panel
+          picks it up automatically.
+        </p>
+        <p class="fine">Uses your adral.ai account and plan credits.</p>
+      </div>
+    </section>
+
+    <section class="view view-chat">
+      <div id="task-bar" class="task-bar" hidden>
+        <span id="task-status" class="pill"></span>
+        <span id="task-title" class="task-title"></span>
+      </div>
+      <div id="scroller" class="scroller">
+        <div id="empty" class="empty">
+          <h2>What should we finish?</h2>
+          <div class="suggestions">
+            <button type="button" class="suggestion">Summarize this page into a short brief</button>
+            <button type="button" class="suggestion">Compare the pricing of the top 3 competitors of this product</button>
+            <button type="button" class="suggestion">Pull the key facts from this page into a list</button>
+          </div>
+          <p class="fine left">Tasks keep running if you close this panel. Find them under
+            <strong>Tasks</strong>, or schedule one to run daily, weekly, or monthly.</p>
+        </div>
+        <div id="messages" class="messages" aria-live="polite"></div>
+      </div>
+
+      <footer class="composer">
+        <div id="tab-chip" class="tab-chip" title="Where Adral will start">
+          <img id="tab-icon" alt="" width="14" height="14" hidden />
+          <span id="tab-label">No tab</span>
+        </div>
+        <form id="form" class="input-box">
+          <textarea id="input" rows="1" placeholder="Ask Adral to do something…" aria-label="Message Adral"></textarea>
+          <button id="send" type="submit" class="send" aria-label="Send" title="Send (Enter)"></button>
+        </form>
+        <p class="fine">Adral can make mistakes. It asks before buying, sending, or deleting anything.</p>
+      </footer>
+    </section>
+
+    <section class="view view-tasks">
+      <div class="segmented" role="tablist">
+        <button type="button" role="tab" id="tab-tasks" aria-selected="true">Tasks</button>
+        <button type="button" role="tab" id="tab-schedules" aria-selected="false">Scheduled</button>
+      </div>
+      <div id="task-list" class="list"></div>
+      <div id="schedule-pane" class="list" hidden>
+        <button id="new-schedule" type="button" class="secondary">New scheduled task</button>
+        <form id="schedule-form" class="schedule-form" hidden>
+          <label>Name <input name="name" placeholder="Morning inbox summary" /></label>
+          <label>What should Adral do?
+            <textarea name="prompt" rows="3" required
+              placeholder="Summarize unread emails in Gmail and list anything that needs a reply today."></textarea></label>
+          <label>Start page (optional) <input name="startUrl" placeholder="https://mail.google.com" /></label>
+          <div class="row">
+            <label>Repeat
+              <select name="frequency">
+                <option value="daily">Every day</option>
+                <option value="weekdays">Weekdays</option>
+                <option value="weekly">Weekly</option>
+                <option value="monthly">Monthly</option>
+              </select></label>
+            <label data-for="weekly">Day
+              <select name="weekday">
+                <option value="1">Monday</option><option value="2">Tuesday</option>
+                <option value="3">Wednesday</option><option value="4">Thursday</option>
+                <option value="5">Friday</option><option value="6">Saturday</option>
+                <option value="0">Sunday</option>
+              </select></label>
+            <label data-for="monthly">Day of month <input name="day" type="number" min="1" max="31" value="1" /></label>
+            <label>Time <input name="time" type="time" value="09:00" required /></label>
+          </div>
+          <p id="schedule-error" class="form-error" hidden></p>
+          <div class="row end">
+            <button type="button" id="schedule-cancel" class="secondary">Cancel</button>
+            <button type="submit" class="primary small">Save</button>
+          </div>
+        </form>
+        <div id="schedule-list"></div>
+        <p class="fine left">Scheduled tasks run in the background in their own tab group while
+          Chrome is open (a missed run happens when Chrome next starts), and tidy up their tabs
+          when they finish.</p>
+      </div>
+    </section>
+
+    <section class="view view-settings">
+      <div class="settings">
+        <h2>Settings</h2>
+
+        <section>
+          <label class="toggle">
+            <input type="checkbox" id="dev-tools" />
+            <span><strong>Developer tools</strong><br />
+              Let the agent read console logs and network requests while you debug web apps.</span>
+          </label>
+        </section>
+
+        <section>
+          <form id="server-form" class="server">
+            <label>Adral server <input id="server-url" type="url" spellcheck="false" /></label>
+            <button type="submit" class="secondary">Save</button>
+          </form>
+        </section>
+
+        <button id="settings-done" type="button" class="primary">Done</button>
+      </div>
+    </section>
+  </body>
+</html>
