@@ -1,0 +1,55 @@
+name: Crash timing (temporary diagnostic)
+
+# Times page-crash recovery on Linux. Runs only on this branch. No key, no secret, no .env.
+on:
+  push:
+    branches: [diag/linux-crash-timing]
+
+permissions:
+  contents: read
+
+jobs:
+  timing:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @voicemate/server exec playwright-core install --with-deps chromium
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: The failing test alone, three times, timed
+        if: always()
+        working-directory: apps/server
+        run: |
+          for i in 1 2 3; do
+            echo "=== alone, run $i"; rm -f "$RUNNER_TEMP/t.log"
+            TRACE_FILE="$RUNNER_TEMP/t.log" pnpm exec vitest run --config vitest.diag.config.ts -t "page crash in the same" || true
+            cat "$RUNNER_TEMP/t.log" || true
+          done
+
+      - name: The whole file, timed
+        if: always()
+        working-directory: apps/server
+        run: |
+          TRACE_FILE="$RUNNER_TEMP/all.log" pnpm exec vitest run --config vitest.diag.config.ts || true
+          echo "=== what happened around the crash"
+          grep -n "crash\|Crash\|STILL PENDING" "$RUNNER_TEMP/all.log" | head -60
+          N=$(grep -n "chrome://crash" "$RUNNER_TEMP/all.log" | head -1 | cut -d: -f1); sed -n "$((N-12)),$((N+40))p" "$RUNNER_TEMP/all.log"
+
+      - name: Every case, with the runner as it is
+        if: always()
+        working-directory: apps/server
+        run: node --import tsx diagnostics/crash-timing.ts
+
+      - name: The first cases again, with no crash dumps
+        if: always()
+        working-directory: apps/server
+        run: |
+          sudo sysctl -w kernel.core_pattern=core
+          ulimit -c 0
+          node --import tsx diagnostics/crash-timing.ts 6
