@@ -77,7 +77,9 @@ export class BrowserManager extends EventEmitter<Events> implements DriverHost {
   }
 
   async driver(id: string): Promise<Driver> {
-    const session = await this.session(id);
+    let session = await this.session(id);
+    await session.recovery;
+    if (session.closed) session = await this.session(id); // it could not be recovered
     let driver = this.#drivers.get(session);
     if (!driver) this.#drivers.set(session, (driver = new PlaywrightDriver(session)));
     return driver;

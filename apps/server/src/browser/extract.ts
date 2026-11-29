@@ -128,8 +128,10 @@ export async function locate(session: BrowserSession, ref: string): Promise<Loca
   const ms = session.options.actionMs;
   let handle: ElementHandle | null = null;
   try {
-    handle = (await snapshot.nodes.getProperty(String(entry.index))).asElement();
-  } catch {}
+    handle = (await within(snapshot.nodes.getProperty(String(entry.index)), ms)).asElement();
+  } catch (error) {
+    if (error instanceof BrowserError) throw error;
+  }
   if (!handle) throw new BrowserError("stale_ref", "The page has changed since it was read. Call read_page again.");
   const description = await describeNow(handle, ms);
 

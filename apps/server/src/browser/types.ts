@@ -17,6 +17,8 @@ export interface BrowserOptions {
   maxSteps: number;
   /** Where the search tool goes; the query is appended. */
   searchUrl: string;
+  /** How long a page may leave a question unanswered before it is asked one last time, then replaced. */
+  stuckMs?: number;
 }
 
 export const VIEWPORT = { width: 1280, height: 800 };

@@ -15,6 +15,7 @@ const EXPECT_MS = 3000;
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const MAX_SHOT_HEIGHT = 8000;
 const PRESS_MS = 3000;
+const LOST = "The page stopped responding and was closed. The action may or may not have taken effect. Open the page again to check.";
 
 export class PlaywrightDriver implements Driver {
   readonly #session: BrowserSession;
@@ -22,6 +23,8 @@ export class PlaywrightDriver implements Driver {
   #count = 0;
   /** Where things stood before the latest click. */
   #before: string | null = null;
+  /** How many pages had been lost when the current action began. */
+  #lost = 0;
 
   constructor(session: BrowserSession) {
     this.#session = session;
@@ -34,7 +37,20 @@ export class PlaywrightDriver implements Driver {
   get blocked() { return this.#session.blocked; }
   set blocked(reason) { this.#session.blocked = reason; }
 
-  use<T>(work: () => Promise<T>) { return this.#session.use(work); }
+  async use<T>(work: () => Promise<T>): Promise<T> {
+    const session = this.#session;
+    return session.use(async () => {
+      this.#lost = session.lost;
+      const result = await work().catch((error: unknown) => {
+        // What a decision says stands. Anything else is only how losing the page looked from here.
+        const decided = error instanceof BrowserError && !["timeout", "stale_ref", "no_page", "crashed"].includes(error.code);
+        if (decided || session.lost === this.#lost) throw error;
+        return null;
+      });
+      if (session.lost !== this.#lost) throw new BrowserError("crashed", LOST);
+      return result as T;
+    });
+  }
   setAction(...args: Parameters<Driver["setAction"]>) { this.#session.setAction(...args); }
   fail(error: string) { this.#session.fail(error); }
   url() { return this.#session.page().url(); }
@@ -47,6 +63,9 @@ export class PlaywrightDriver implements Driver {
   async guard() {} // the proxy already refuses every connection it should
 
   async open(url: string, signal: AbortSignal) {
+    // A page that no longer responds could not be left. Nothing has been done yet, so nothing is lost with it.
+    await abortable(this.#session.check(), signal);
+    this.#lost = this.#session.lost;
     const page = this.#session.page();
     for (let attempt = 0; ; attempt++) {
       this.#session.blocked = null;
@@ -89,14 +108,15 @@ export class PlaywrightDriver implements Driver {
   snapshot() { return takeSnapshot(this.#session); }
   text(max: number) { return this.#session.page().evaluate(READ_TEXT, max); }
   textOf(target: Target, max: number) {
-    return (target as Located).locator.evaluate(READ_ELEMENT, max, { timeout: this.options.actionMs });
+    // Playwright's own limit covers finding the element, not waiting for the page to answer.
+    return within((target as Located).locator.evaluate(READ_ELEMENT, max, { timeout: this.options.actionMs }), this.options.actionMs);
   }
   links(max: number) { return this.#session.page().evaluate(READ_LINKS, max); }
   scroll(screens: number) { return this.#session.page().evaluate(SCROLL_BY, screens); }
 
   async screenshot(full: boolean) {
     const page = this.#session.page();
-    const height = full ? Math.min((await this.scroll(0)).height, MAX_SHOT_HEIGHT) : 0;
+    const height = full ? Math.min((await within(this.scroll(0), this.options.actionMs)).height, MAX_SHOT_HEIGHT) : 0;
     return page.screenshot({
       type: "jpeg", quality: 60, timeout: this.options.navigationMs, animations: "disabled", caret: "hide", scale: "css",
       mask: [page.locator("input[type=password]")],

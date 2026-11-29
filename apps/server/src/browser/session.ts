@@ -13,6 +13,9 @@ export interface SessionEvents {
 }
 
 const TITLE_MS = 1500;
+const STUCK_MS = 10_000;
+/** How long closing a lost page, or opening the one that replaces it, may take. */
+const REPLACE_MS = 5000;
 
 /** Settles with the promise, or rejects once `ms` pass. The promise itself carries on. */
 export function within<T>(promise: Promise<T>, ms: number): Promise<T> {
@@ -22,6 +25,22 @@ export function within<T>(promise: Promise<T>, ms: number): Promise<T> {
   });
   promise.catch(() => {});
   return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * Is nothing there to answer? Only silence counts: an error is an answer too, and so is being closed.
+ * Asked through DevTools, which needs no cooperation from the page and which the page cannot notice.
+ */
+async function silent(connect: () => Promise<CDPSession>, ask: (cdp: CDPSession) => Promise<unknown>, ms: number): Promise<boolean> {
+  const asked = async () => {
+    const cdp = await connect();
+    try {
+      await ask(cdp);
+    } finally {
+      void cdp.detach().catch(() => {});
+    }
+  };
+  return within(asked(), ms).then(() => false, (error) => error instanceof BrowserError && error.code === "timeout");
 }
 
 export class BrowserSession {
@@ -40,6 +59,13 @@ export class BrowserSession {
   #submitAllowedUntil = 0;
   #frameTimer: NodeJS.Timeout | undefined;
   #frameSentAt = 0;
+  #watchTimer: NodeJS.Timeout | undefined;
+  #checking: Promise<void> | null = null;
+  /** For each page, the request for its next page, until that is answered or fails. */
+  readonly #loading = new Map<Page, Request>();
+  #recovery: Promise<void> | null = null;
+  /** How many times a page has had to be replaced because it stopped responding. */
+  lost = 0;
   lastUsed = Date.now();
   lastFrame: Buffer | null = null;
   /** What read_page last showed the model, which is what its refs mean. */
@@ -65,6 +91,10 @@ export class BrowserSession {
     context.on("page", (page) => session.#adopt(page));
     await context.newPage();
     session.touch();
+    session.#watchTimer = setInterval(() => {
+      if (session.#viewers > 0 || session.#busy > 0) void session.check();
+    }, session.#stuckMs / 2);
+    session.#watchTimer.unref();
     session.setState({ status: "idle" });
     return session;
   }
@@ -74,6 +104,10 @@ export class BrowserSession {
   }
   get closed(): boolean {
     return this.#closed;
+  }
+  /** A page being replaced, if one is. Until it ends there may be no page open. */
+  get recovery(): Promise<void> | null {
+    return this.#recovery;
   }
   get busy(): boolean {
     return this.#busy > 0;
@@ -172,7 +206,9 @@ export class BrowserSession {
       void (dialog.type() === "alert" ? dialog.accept() : dialog.dismiss()).catch(() => {});
     });
     page.on("request", (request) => {
-      if (page === this.#page && request.isNavigationRequest() && request.frame() === page.mainFrame()) {
+      if (!request.isNavigationRequest() || request.frame() !== page.mainFrame()) return;
+      this.#loading.set(page, request);
+      if (page === this.#page) {
         this.arriving = true;
         this.setState({ status: "loading", error: null });
       }
@@ -186,13 +222,19 @@ export class BrowserSession {
     page.on("domcontentloaded", () => void this.refresh());
     page.on("load", () => void this.refresh("idle"));
     page.on("requestfailed", (request) => {
+      answered(request);
       if (page === this.#page && request.isNavigationRequest() && request.frame() === page.mainFrame()) {
         this.arriving = false;
         void this.refresh("idle");
       }
     });
+    const answered = (request: Request) => {
+      if (this.#loading.get(page) === request) this.#loading.delete(page);
+    };
+    page.on("response", (response) => answered(response.request()));
     page.on("crash", () => void this.#onPageCrash(page));
     page.on("close", () => {
+      this.#loading.delete(page);
       if (page !== this.#page || this.#closed) return;
       this.#page = this.#context.pages().findLast((other) => !other.isClosed() && other !== page) ?? null;
       this.snapshot = null;
@@ -204,13 +246,71 @@ export class BrowserSession {
   }
 
   async #onPageCrash(page: Page): Promise<void> {
-    if (this.#closed) return;
-    this.snapshot = null;
-    if (page === this.#page) this.#page = null;
-    await page.close().catch(() => {});
-    if (this.#closed) return;
-    await this.#context.newPage().catch(() => {});
-    this.setState({ status: "error", error: "The page crashed. A new tab was opened." });
+    await this.#replace([page], "The page crashed.");
+  }
+
+  get #stuckMs(): number {
+    return this.options.stuckMs ?? STUCK_MS;
+  }
+
+  /** Ask the page if it still responds, and replace it if not. Settles in no time on a page that does. */
+  check(): Promise<void> {
+    return (this.#checking ??= this.#check().finally(() => {
+      this.#checking = null;
+    }));
+  }
+
+  // Chromium reports a crash only once the page's process is gone, and a process can hang, or be held
+  // while the system writes a crash dump, without ever going.
+  async #check(): Promise<void> {
+    const page = this.#page;
+    if (!page || this.#closed || this.#recovery || !this.#askable(page)) return;
+    if (!(await this.#mute(page, this.#stuckMs))) return;
+    // Once more, afresh: this computer may have been asleep, or the answer lost as the page moved to another process.
+    const browser = this.#context.browser();
+    const last = this.#stuckMs / 2;
+    const [down, ...mute] = await Promise.all([
+      browser ? silent(() => browser.newBrowserCDPSession(), (cdp) => cdp.send("Browser.getVersion"), last) : true,
+      ...this.#context.pages().map(async (one) => ((await this.#mute(one, last)) ? one : null)),
+    ]);
+    const stuck = mute.filter((one) => one !== null);
+    if (down || page !== this.#page || !stuck.includes(page)) return;
+    this.lost++;
+    await this.#replace(stuck, "The page stopped responding."); // any tab that shares its process is stuck too
+  }
+
+  /** Chromium puts every question to a page aside while its next page is on the way, so silence then means nothing. */
+  #askable(page: Page): boolean {
+    return !this.#loading.has(page);
+  }
+
+  async #mute(page: Page, ms: number): Promise<boolean> {
+    if (!this.#askable(page)) return false;
+    const quiet = await silent(() => this.#context.newCDPSession(page), (cdp) => cdp.send("Runtime.evaluate", { expression: "0" }), ms);
+    return quiet && this.#askable(page);
+  }
+
+  /** Close pages that are beyond use and open a new tab. One at a time, and never waiting on them for long. */
+  #replace(pages: Page[], what: string): Promise<void> {
+    const work = async () => {
+      if (this.#closed) return;
+      this.snapshot = null;
+      this.arriving = false;
+      const current = this.#page !== null && pages.includes(this.#page);
+      if (current) this.#page = null;
+      this.setState({ status: "error", error: what, ...(current ? { url: "", title: "" } : {}) });
+      await Promise.all(pages.map((page) => within(page.close(), REPLACE_MS).catch(() => {})));
+      if (this.#closed) return;
+      const opened = await within(this.#context.newPage(), REPLACE_MS).then((page) => page === this.#page, () => false);
+      if (this.#closed) return;
+      if (opened) this.setState({ status: "error", error: `${what} A new tab was opened.` });
+      else await this.close(`${what} A new tab could not be opened, so the browser was closed. It will restart when needed.`);
+    };
+    const recovery: Promise<void> = (this.#recovery ?? Promise.resolve()).then(work).finally(() => {
+      if (this.#recovery === recovery) this.#recovery = null;
+    });
+    this.#recovery = recovery;
+    return recovery;
   }
 
   /** Bring the published URL and title up to date with the real page. */
@@ -302,6 +402,7 @@ export class BrowserSession {
     clearTimeout(this.#idleTimer);
     clearTimeout(this.#disconnectTimer);
     clearTimeout(this.#frameTimer);
+    clearInterval(this.#watchTimer);
     this.#cast = null;
     this.#page = null;
     this.snapshot = null;
