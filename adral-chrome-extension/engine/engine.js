@@ -454,7 +454,7 @@ const IS_MAC = /Mac/i.test(globalThis.navigator?.userAgentData?.platform ?? glob
 /** Adral: what an agent session refuses, as an error result the model (and the user) can see. */
 const refused = (message) => ({ ...text(message), isError: true });
 const REFUSED_SECRET = refused(
-  "That's a password or payment field. Adral never types secrets; ask the user to fill it in themselves.");
+  "That's a password or payment field. VoiceMate never types secrets; ask the user to fill it in themselves.");
 
 // --- Tool handlers ---
 // Adral: each handler takes the calling Session (`s`) and uses its tab group where upstream used
@@ -552,7 +552,7 @@ const toolHandlers = {
       }
       // Adral: an agent session browses the web, not browser settings pages.
       if (s.agent && !/^(https?:\/\/|about:blank$)/i.test(targetUrl)) {
-        return refused(`Adral only opens web pages (http or https), not "${targetUrl}".`);
+        return refused(`VoiceMate only opens web pages (http or https), not "${targetUrl}".`);
       }
       await chrome.tabs.update(tabId, { url: targetUrl });
     }
@@ -1072,7 +1072,7 @@ export function coerceArgs(args) {
  * guardrails: no secrets typed, web pages only, only their own tabs closed.
  */
 export class Session {
-  constructor({ title = "Adral", background = false, agent = false, onTab } = {}) {
+  constructor({ title = "VoiceMate", background = false, agent = false, onTab } = {}) {
     this.title = title;
     this.background = background;
     this.agent = agent;
@@ -1129,7 +1129,7 @@ export class Session {
         if (tab.groupId !== this.groupId) await chrome.tabs.group({ groupId: this.groupId, tabIds: [tabId] });
       } else if (tab.groupId != null && tab.groupId !== -1) {
         const group = await chrome.tabGroups.get(tab.groupId);
-        if (!group.title?.startsWith("Adral")) throw new Error("in the user's own group");
+        if (!group.title?.startsWith("VoiceMate")) throw new Error("in the user's own group");
         this.groupId = tab.groupId;
       } else {
         this.groupId = await chrome.tabs.group({ tabIds: [tabId], createProperties: { windowId: tab.windowId } });
@@ -1184,14 +1184,14 @@ export class Session {
 
   /** Run one tool. Always resolves to an MCP CallToolResult. */
   async call(tool, args = {}) {
-    if (this.canceled) throw new Error("The user stopped Adral from controlling the browser.");
+    if (this.canceled) throw new Error("The user stopped VoiceMate from controlling the browser.");
     const handler = toolHandlers[tool];
     if (!handler) return { ...text(`Unknown tool: ${tool}`), isError: true };
     try {
       const result = await handler(coerceArgs({ ...args }), this);
       return this.withNotes(result);
     } catch (err) {
-      if (this.canceled) throw new Error("The user stopped Adral from controlling the browser.", { cause: err });
+      if (this.canceled) throw new Error("The user stopped VoiceMate from controlling the browser.", { cause: err });
       return { ...text(`${tool} failed: ${err.message}`), isError: true };
     }
   }

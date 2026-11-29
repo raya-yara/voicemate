@@ -167,7 +167,7 @@ export class TaskManager {
     const settings = await loadSettings();
     const scheduled = task.source === "schedule";
     const session = new AgentSession({
-      groupTitle: scheduled ? `Adral · ${clip(task.title, 24)}` : "Adral",
+      groupTitle: scheduled ? `VoiceMate · ${clip(task.title, 24)}` : "VoiceMate",
       foreground: task.foreground,
       dev: settings.devTools,
       onTabChange: (tab) => {

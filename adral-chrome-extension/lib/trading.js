@@ -79,14 +79,14 @@ export function validateOrder(proposed = {}, { settings, today = {}, lastUserTex
   const limits = normalizeSettings(settings);
   const refuse = (reason) => ({ ok: false, reason });
 
-  if (!limits.enabled) return refuse("Trading is switched off in Adral's settings. The user turns it on themselves.");
+  if (!limits.enabled) return refuse("Trading is switched off in VoiceMate's settings. The user turns it on themselves.");
 
   const instrument = String(proposed.instrument ?? "").trim().toUpperCase();
   if (!instrument) return refuse("Say which instrument to trade.");
   if (!limits.instruments.includes(instrument)) {
     return refuse(limits.instruments.length
       ? `${instrument} is not on the allowed list (${limits.instruments.join(", ")}).`
-      : "No instruments are allowed yet; the user adds them in Adral's settings.");
+      : "No instruments are allowed yet; the user adds them in VoiceMate's settings.");
   }
 
   const side = String(proposed.side ?? "").trim().toLowerCase();
@@ -104,10 +104,10 @@ export function validateOrder(proposed = {}, { settings, today = {}, lastUserTex
   if (!accountLabel) return refuse("Read the account name shown on the page and pass it as accountLabel, so the demo/live setting can be checked.");
   const looksDemo = /\bdemo\b|\bpractice\b|\bpaper\b/i.test(accountLabel);
   if (limits.mode === "demo" && !looksDemo) {
-    return refuse(`Adral is set to demo trading and "${accountLabel}" is not a demo account. Switch the broker to its demo account, or the user changes the mode.`);
+    return refuse(`VoiceMate is set to demo trading and "${accountLabel}" is not a demo account. Switch the broker to its demo account, or the user changes the mode.`);
   }
   if (limits.mode === "live" && looksDemo) {
-    return refuse(`Adral is set to live trading but "${accountLabel}" is a demo account. Switch accounts or set the mode to demo.`);
+    return refuse(`VoiceMate is set to live trading but "${accountLabel}" is a demo account. Switch accounts or set the mode to demo.`);
   }
 
   const price = Number(proposed.price);
@@ -121,7 +121,7 @@ export function validateOrder(proposed = {}, { settings, today = {}, lastUserTex
   }
 
   if (limits.mode === "live" && !(limits.dailyLossCapUsd > 0)) {
-    return refuse("Live trading needs a daily loss cap in Adral's settings. Until it is set, only demo orders go through.");
+    return refuse("Live trading needs a daily loss cap in VoiceMate's settings. Until it is set, only demo orders go through.");
   }
 
   const count = Number(today.count) || 0;

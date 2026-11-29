@@ -110,7 +110,7 @@ function connect() {
   port = chrome.runtime.connect({ name: "panel" });
   port.onMessage.addListener(onMessage);
   port.onDisconnect.addListener(() => {
-    for (const { reject } of waiting.values()) reject(new Error("Adral restarted. Try again."));
+    for (const { reject } of waiting.values()) reject(new Error("VoiceMate restarted. Try again."));
     waiting.clear();
     port = null;
     // The worker restarts on demand; reconnect and pick up where the panel was.
@@ -305,7 +305,7 @@ async function refreshTab() {
   els.tabIcon.hidden = !/^(https?:|data:image\/)/.test(icon);
   if (!els.tabIcon.hidden) els.tabIcon.src = icon;
   els.tabLabel.textContent = blocked
-    ? "Browser page: Adral can open a website from here."
+    ? "Browser page: VoiceMate can open a website from here."
     : tab.title || tab.url || "Untitled";
   chip.title = tab.url ?? "";
 }
@@ -349,7 +349,7 @@ function buildItem(item) {
       if (item.image) {
         const img = el("img");
         img.src = item.image;
-        img.alt = "Screenshot Adral took";
+        img.alt = "Screenshot VoiceMate took";
         row.append(img);
       }
       return row;
@@ -430,7 +430,7 @@ function renderComposer() {
   els.send.setAttribute("aria-label", live ? "Stop" : "Send");
   els.send.title = live ? "Stop (Esc)" : "Send (Enter)";
   els.send.disabled = !live && !els.input.value.trim();
-  els.input.placeholder = state.taskId ? "Reply to Adral…" : "Ask Adral to do something…";
+  els.input.placeholder = state.taskId ? "Reply to VoiceMate…" : "Ask VoiceMate to do something…";
   updateThinking();
   refreshTab();
 }
@@ -553,7 +553,7 @@ function renderTasks() {
   const list = els.taskList;
   list.replaceChildren();
   if (state.tasks.length === 0) {
-    list.append(el("p", "empty-list", "No tasks yet. Ask Adral something, or schedule a task."));
+    list.append(el("p", "empty-list", "No tasks yet. Ask VoiceMate something, or schedule a task."));
     return;
   }
   for (const task of state.tasks) {

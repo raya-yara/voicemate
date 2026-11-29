@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
-  "name": "Adral",
-  "short_name": "Adral",
+  "name": "VoiceMate",
+  "short_name": "VoiceMate",
   "version": "0.3.2",
-  "description": "Adral in your browser: give it a job and it reads pages, clicks, types and works across tabs, now or on a schedule.",
+  "description": "VoiceMate in your browser: give it a job and it reads pages, clicks, types and works across tabs, now or on a schedule.",
   "minimum_chrome_version": "121",
   "icons": {
     "16": "icons/icon-16.png",
@@ -12,7 +12,7 @@
     "128": "icons/icon-128.png"
   },
   "action": {
-    "default_title": "Open Adral",
+    "default_title": "Open VoiceMate",
     "default_icon": {
       "16": "icons/icon-16.png",
       "32": "icons/icon-32.png"

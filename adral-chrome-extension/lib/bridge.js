@@ -102,7 +102,7 @@ export class Bridge {
   async call({ client, id, tool, args }) {
     let session = this.sessions.get(client);
     if (!session) {
-      session = new Session({ title: `Adral · ${this.clients.get(client) ?? "Local tool"}` });
+      session = new Session({ title: `VoiceMate · ${this.clients.get(client) ?? "Local tool"}` });
       this.sessions.set(client, session);
     }
     try {

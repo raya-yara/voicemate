@@ -60,7 +60,7 @@ export function validateSchedule(input) {
   const prompt = String(input.prompt ?? "").trim();
   const frequency = String(input.frequency ?? "");
   const time = String(input.time ?? "").trim();
-  if (!prompt) throw new Error("Say what Adral should do.");
+  if (!prompt) throw new Error("Say what VoiceMate should do.");
   if (!FREQUENCIES.includes(frequency)) throw new Error("Pick how often it runs.");
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new Error("Pick a time like 09:00.");
   const schedule = {

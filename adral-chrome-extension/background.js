@@ -36,14 +36,14 @@ function notify(task) {
   if (watched) return;
   const last = task.items.findLast((item) => item.kind === "text" || item.kind === "alert");
   const titles = {
-    done: "Adral finished a task",
-    needs_input: "Adral needs your input",
-    error: "Adral couldn't finish a task",
+    done: "VoiceMate finished a task",
+    needs_input: "VoiceMate needs your input",
+    error: "VoiceMate couldn't finish a task",
   };
   chrome.notifications.create(`task:${task.id}`, {
     type: "basic",
     iconUrl: "icons/icon-128.png",
-    title: titles[task.status] ?? "Adral",
+    title: titles[task.status] ?? "VoiceMate",
     message: `${task.title}${last?.text ? ` — ${last.text.replace(/\s+/g, " ").slice(0, 140)}` : ""}`,
     priority: task.status === "needs_input" ? 1 : 0,
   }).catch(() => {});

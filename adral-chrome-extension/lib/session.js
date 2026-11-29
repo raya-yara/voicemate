@@ -34,7 +34,7 @@ export async function pickTab(windowId) {
  * unfocused window.
  */
 export class AgentSession {
-  constructor({ groupTitle = "Adral", foreground = true, dev = false, onTabChange } = {}) {
+  constructor({ groupTitle = "VoiceMate", foreground = true, dev = false, onTabChange } = {}) {
     this.dev = dev;
     this.engine = new Session({ title: groupTitle, background: !foreground, agent: true, onTab: onTabChange });
   }
