@@ -1,0 +1,7 @@
+packages:
+  - apps/*
+
+# Dependencies' install scripts don't run unless allowed here. esbuild's only optimises its launcher;
+# the binary itself arrives as an ordinary package.
+allowBuilds:
+  esbuild: false

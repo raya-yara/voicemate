@@ -1,0 +1,10 @@
+node_modules/
+dist/
+*.tsbuildinfo
+# Secrets: this repository is public, so only .env.example is ever committed.
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+.claude/
