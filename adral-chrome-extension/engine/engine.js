@@ -1220,3 +1220,6 @@ export class Session {
     }));
   }
 }
+
+// VoiceMate: used by voicemate/work.js.
+export { cdp, mouseClick };

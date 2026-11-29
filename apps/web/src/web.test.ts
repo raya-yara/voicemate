@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { historyFor, parseEvent, readEvents, streamChat } from "./chat";
+import { decideApproval, historyFor, parseEvent, readEvents, streamChat, withPlan } from "./chat";
 import { active, initialState, parseState, reducer, titleOf } from "./conversations";
-import { parseHealth } from "./health";
+import { clientKey, parseBrowsers, parseStatus } from "./chrome";
+import { needsKey, NO_KEY, parseHealth, wrongSettings } from "./health";
 
 const add = (id: string, text: string) => ({ type: "add" as const, id, messages: [{ role: "user" as const, text }] });
 const say = (state: ReturnType<typeof initialState>, text: string) => reducer(state, add(state.activeId, text));
@@ -56,6 +57,52 @@ describe("conversations", () => {
   );
 });
 
+describe("connecting Chrome", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("keeps one long random key for this browser, replacing a damaged one", () => {
+    const saved = new Map<string, string>();
+    vi.stubGlobal("localStorage", { getItem: (k: string) => saved.get(k) ?? null, setItem: (k: string, v: string) => saved.set(k, v) });
+    const key = clientKey();
+    expect(key).toMatch(/^[0-9a-f]{64}$/);
+    expect(clientKey()).toBe(key);
+    saved.set("voicemate.client", "damaged");
+    expect(clientKey()).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it.each([null, {}, "<html>", { available: true, paired: true, yours: "yes", connected: true }])("does not believe %j about Chrome", (body) =>
+    expect(parseStatus(body)).toBeNull());
+
+  it("reads which browsers there are, keeping the server's order and ignoring what it doesn't know", () => {
+    expect(parseBrowsers({ modes: ["docker"], docker: { state: "starting", message: "m" } })).toEqual({ modes: ["docker"], docker: { state: "starting", message: "m" } });
+    expect(parseBrowsers({ modes: ["chrome", "isolated", "toaster"], docker: null })).toEqual({ modes: ["chrome", "isolated"], docker: null });
+    for (const bad of [null, {}, "<html>", { modes: "docker" }]) expect(parseBrowsers(bad)).toBeNull();
+    expect(parseBrowsers({ modes: ["docker"], docker: { state: "odd", message: "m" } })!.docker).toBeNull();
+  });
+
+  it("sends the choice of browser and this browser's key with each message", async () => {
+    let sent: RequestInit = {};
+    vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => { sent = init; return new Response("{}", { status: 409 }); });
+    const conversation = { id: "c", key: "k".repeat(64), messages: [], updatedAt: 1 };
+    for await (const _ of streamChat({ conversation, text: "hi", browser: "chrome" }, new AbortController().signal)) { /* to the end */ }
+    expect(JSON.parse(String(sent.body)).browser).toBe("chrome");
+    expect((sent.headers as Record<string, string>)["x-voicemate-client"]).toMatch(/^[0-9a-f]{64}$/);
+  });
+});
+
+describe("without an API key", () => {
+  const health = (missing: string[], invalid: string[] = []) => parseHealth({ service: "voicemate-server", config: { missing, invalid } });
+  it("says exactly what the server says, and only for a missing key", () => {
+    expect(NO_KEY).toBe("Adral API key not configured. Add your key to enable AI features.");
+    expect(needsKey(health(["ADRAL_API_KEY", "LIVEKIT_URL"]))).toBe(true);
+    for (const h of [health([]), health(["LIVEKIT_URL"]), health([], ["ADRAL_API_KEY"]), parseHealth(null)]) expect(needsKey(h)).toBe(false);
+  });
+  it("treats settings for voice as optional, but not ones that are wrong", () => {
+    expect(wrongSettings(health(["LIVEKIT_URL"]))).toEqual([]);
+    expect(wrongSettings(health([], ["LIVEKIT_URL"]))).toEqual(["LIVEKIT_URL"]);
+  });
+});
+
 describe("parseHealth", () => {
   const body = (missing: string[], invalid: string[]) => ({ service: "voicemate-server", config: { missing, invalid } });
   it("recognises ready and incomplete", () => {
@@ -85,7 +132,7 @@ describe("chat stream", () => {
     return out;
   };
   const run = (signal = new AbortController().signal) =>
-    collect(streamChat({ conversationId: "c", text: "hi", history: [] }, signal));
+    collect(streamChat({ conversation: { id: "c", key: "k".repeat(64), messages: [], updatedAt: 1 }, text: "hi", browser: "isolated" }, signal));
 
   it.each([1, 2, 5, 999])("reads events whatever the chunk size (%i)", async (step) => {
     const text = ': x\n\ndata: {"type":"text","delta":"வணக்கம்"}\r\n\ndata: {"type":"done","reason":"stop"}\n\n';
@@ -111,6 +158,37 @@ describe("chat stream", () => {
     vi.stubGlobal("fetch", async () => { throw new TypeError("failed"); });
     expect((await run())[0].type).toBe("error");
     expect(await run(AbortSignal.abort())).toEqual([]);
+  });
+
+  it("reads every action state, and replaces an action's earlier one", () => {
+    const event = (state: string) => parseEvent(JSON.stringify({ type: "tool", id: "1", name: "click", state, summary: "Click" }));
+    for (const state of ["planned", "running", "done", "failed", "awaiting_approval", "rejected", "cancelled"]) expect(event(state)).toMatchObject({ plan: { state } });
+    const one = { id: "1", name: "click", state: "running" as const, summary: "Click" };
+    const two = { ...one, id: "2" };
+    expect(withPlan(withPlan([one], two), { ...one, state: "done" })).toEqual([{ ...one, state: "done" }, two]);
+  });
+
+  it("sends the key with every request, and reports an answer that did not arrive", async () => {
+    const calls: [string, RequestInit][] = [];
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      calls.push([url, init]);
+      return new Response('{"error":{"message":"Expired"}}', { status: 410 });
+    });
+    const owner = { id: "c", key: "k".repeat(64) };
+    expect(await decideApproval(owner, "a1", true)).toBe("Expired");
+    await run();
+    expect(calls.every(([, init]) => (init.headers as Record<string, string>)["x-voicemate-session"] === owner.key)).toBe(true);
+    expect(JSON.parse(String(calls[0]![1].body))).toEqual({ conversationId: "c", decision: "approve" });
+    vi.stubGlobal("fetch", async () => { throw new TypeError("x"); });
+    expect(await decideApproval(owner, "a1", true)).toBeTruthy();
+  });
+
+  it("gives each conversation its own long random key, including older saved ones", () => {
+    const a = initialState().conversations[0]!, b = initialState().conversations[0]!;
+    expect(a.key).toMatch(/^[0-9a-f]{64}$/);
+    expect(a.key).not.toBe(b.key);
+    const old = parseState('{"activeId":"x","conversations":[{"id":"x","messages":[],"updatedAt":1}]}');
+    expect(old.conversations[0]!.key).toMatch(/^[0-9a-f]{64}$/);
   });
 
   it("sends only what was said, never notices", () =>

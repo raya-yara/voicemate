@@ -8,3 +8,6 @@ dist/
 *.log
 .DS_Store
 .claude/
+# The key shared with the Chrome extension.
+.voicemate/
+adral-chrome-extension/voicemate/docker.json

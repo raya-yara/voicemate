@@ -7,6 +7,8 @@ export interface Message {
 
 export interface Conversation {
   id: string;
+  /** Proves to the server that this conversation, and its browser, are ours. */
+  key: string;
   messages: Message[];
   updatedAt: number;
 }
@@ -26,7 +28,10 @@ let counter = 0;
 // Not crypto.randomUUID: it only exists in secure contexts, and these ids are only local keys.
 const newId = () => `${Date.now().toString(36)}-${(counter++).toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
-const blank = (): Conversation => ({ id: newId(), messages: [], updatedAt: Date.now() });
+/** 256 random bits. getRandomValues, unlike randomUUID, also works without https. */
+const newKey = () => [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, "0")).join("");
+
+const blank = (): Conversation => ({ id: newId(), key: newKey(), messages: [], updatedAt: Date.now() });
 
 export function initialState(): ConversationState {
   const first = blank();
@@ -85,7 +90,8 @@ const isConversation = (c: any): c is Conversation =>
 export function parseState(json: string | null): ConversationState {
   try {
     const raw = JSON.parse(json ?? "null");
-    const conversations = (raw?.conversations ?? []).filter(isConversation);
+    const conversations = (raw?.conversations ?? []).filter(isConversation)
+      .map((c: Conversation) => (typeof c.key === "string" && c.key.length >= 32 ? c : { ...c, key: newKey() })); // saved before keys existed
     if (conversations.length === 0) return initialState();
     const activeId = conversations.some((c: Conversation) => c.id === raw.activeId) ? raw.activeId : conversations[0].id;
     return { conversations, activeId };

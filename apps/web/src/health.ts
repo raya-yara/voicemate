@@ -6,6 +6,14 @@ export type Health =
   | { state: "ready" }
   | { state: "incomplete"; missing: string[]; invalid: string[] };
 
+export const NO_KEY = "Adral API key not configured. Add your key to enable AI features.";
+
+/** Is AI unavailable only because nobody has added a key? */
+export const needsKey = (health: Health) => health.state === "incomplete" && health.missing.includes("ADRAL_API_KEY");
+
+/** Settings that are wrong, rather than simply not added yet. */
+export const wrongSettings = (health: Health): string[] => (health.state === "incomplete" ? health.invalid : []);
+
 const isNames = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((v) => typeof v === "string");
 

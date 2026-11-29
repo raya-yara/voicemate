@@ -16,6 +16,8 @@ if (existsSync(envFile)) {
 }
 
 const config = loadConfig();
+// Kept out of the repository: it holds the key shared with the extension.
+config.bridgeFile ??= fileURLToPath(new URL("../../../.voicemate/bridge.json", import.meta.url));
 const app = buildApp(config);
 
 if (envError) app.log.warn("The .env file could not be read; continuing without it.");
@@ -23,7 +25,7 @@ for (const warning of config.warnings) app.log.warn(warning);
 if (!config.ready) {
   app.log.warn(
     { missing: config.missing, invalid: config.invalid },
-    "Configuration is incomplete; starting anyway.",
+    "Some features are not configured; starting without them.",
   );
 }
 

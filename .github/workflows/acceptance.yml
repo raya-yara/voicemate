@@ -1,0 +1,148 @@
+name: Acceptance
+
+# Builds and runs VoiceMate on a clean Linux machine, as a judge would: no .env file, no API key, no
+# secret of any kind.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @voicemate/server exec playwright-core install --with-deps chromium
+      # Ubuntu withholds the user namespaces Chromium's sandbox needs. The tests keep the sandbox on.
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+      - run: bash docker/scripts-test.sh
+
+  docker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    # A line that starts with "!" never fails a step, so the checks that something must NOT be so use this.
+    env:
+      BASH_ENV: ${{ github.workspace }}/docker/ci/helpers.sh
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: corepack enable && pnpm install --frozen-lockfile
+
+      - name: There is no .env file and no key
+        run: |
+          test ! -e .env
+          test -z "${ADRAL_API_KEY:-}"
+
+      - name: docker compose up --build
+        run: docker compose up --build --detach
+
+      - name: Every service becomes healthy
+        run: |
+          for i in $(seq 1 90); do
+            ok=1
+            for s in server browser web; do
+              [ "$(docker inspect -f '{{.State.Health.Status}}' "$(docker compose ps -aq $s)" 2>/dev/null)" = healthy ] || ok=0
+            done
+            [ $ok = 1 ] && break
+            sleep 2
+          done
+          docker compose ps -a
+          test $ok = 1
+          test "$(docker inspect -f '{{.State.ExitCode}}' "$(docker compose ps -aq secret)")" = 0
+
+      - name: The app works without a key
+        run: node docker/ci/acceptance.mjs no-key
+
+      - name: The main screen is what a judge should see
+        run: node scripts/screen-check.mjs /tmp/screen.png
+        working-directory: apps/server
+
+      - name: Only the web port is published, and no debugging port exists
+        run: |
+          published=$(docker ps --format '{{.Names}} {{.Ports}}' | grep -- '->' || true)
+          echo "$published"
+          test "$(echo "$published" | wc -l)" = 1
+          echo "$published" | grep -q '127.0.0.1:5173->8080/tcp'
+          docker compose exec -T browser sh -c 'cat /proc/[0-9]*/cmdline 2>/dev/null; true' | tr '\0' '\n' > /tmp/args
+          grep -q -- '--load-extension=' /tmp/args
+          must_not "a debugging port" "grep -q remote-debugging /tmp/args"
+          # Nothing in the browser container listens on the network (0A is LISTEN), bar Docker's own DNS on 127.0.0.11.
+          docker compose exec -T browser cat /proc/net/tcp /proc/net/tcp6 > /tmp/listening
+          grep -q local_address /tmp/listening
+          awk '$4=="0A" && $2 !~ /^0B00007F/' /tmp/listening > /tmp/open
+          must_not "a listening port in the browser container" "grep . /tmp/open"
+
+      - name: The extension in use is the one in this repository
+        run: |
+          grep -m1 -- '--load-extension=/tmp/voicemate/extension' /tmp/args
+          docker compose cp browser:/opt/voicemate/extension /tmp/extension
+          diff -r adral-chrome-extension /tmp/extension
+
+      - name: The browser has no way out but the proxy
+        run: |
+          must_not "direct access to a website" "docker compose exec -T browser curl -s -m 8 https://example.com"
+          must_not "direct access to an address" "docker compose exec -T browser curl -s -m 8 http://1.1.1.1"
+          docker compose exec -T browser curl -s -m 20 -o /dev/null -x http://server:3128 https://example.com
+          test "$(docker compose exec -T browser curl -s -m 8 -o /dev/null -w '%{http_code}' -x http://server:3128 http://server:3001/health)" = 403
+
+      - name: The secret is in no log
+        run: |
+          secret=$(docker compose exec -T server sh -c 'cut -c1-64 /run/voicemate/secret')
+          test ${#secret} = 64
+          docker compose logs > /tmp/logs 2>&1
+          docker compose exec -T web sh -c 'cat /usr/share/nginx/html/assets/*' > /tmp/bundle
+          docker compose exec -T browser sh -c 'cat /proc/[0-9]*/cmdline /proc/[0-9]*/environ 2>/dev/null; true' > /tmp/processes
+          test -s /tmp/logs && test -s /tmp/bundle && test -s /tmp/processes
+          for f in logs bundle processes; do must_not "the secret in the $f" "grep -aqF $secret /tmp/$f"; done
+
+      - name: Start again with a scripted model in place of Adral
+        run: docker compose -f docker-compose.yml -f docker/ci/compose.test.yml up --detach
+
+      - name: Navigation, reading, approval, Reject, Stop
+        run: node docker/ci/acceptance.mjs browser
+
+      - name: Losing the browser is noticed
+        run: |
+          docker compose -f docker-compose.yml -f docker/ci/compose.test.yml stop browser
+          node docker/ci/acceptance.mjs disconnected
+
+      - name: It reconnects
+        run: |
+          docker compose -f docker-compose.yml -f docker/ci/compose.test.yml start browser
+          node docker/ci/acceptance.mjs reconnect
+
+      - name: A crash is recovered from
+        run: |
+          docker compose exec -T browser sh -c 'pkill -9 -o -f load-extension; true'
+          sleep 6
+          node docker/ci/acceptance.mjs reconnect
+          docker compose logs browser > /tmp/browser.log
+          grep -q 'starting it again' /tmp/browser.log
+
+      - name: It stops cleanly
+        run: |
+          time docker compose -f docker-compose.yml -f docker/ci/compose.test.yml down -v
+          test -z "$(docker ps -aq --filter label=com.docker.compose.project=voicemate)"
+
+      - name: What happened
+        if: always()
+        run: docker compose logs --no-color --tail 200 || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: screen, path: /tmp/screen*.png, if-no-files-found: ignore }

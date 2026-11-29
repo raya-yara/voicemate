@@ -10,6 +10,7 @@ import { Conversation, ConversationStore } from "../src/llm/conversation.js";
 import { sseData } from "../src/llm/sse.js";
 
 const KEY = "sk-adral-test-0123456789";
+const SESSION = { "x-voicemate-session": "k".repeat(43) };
 const publicDns = async () => ["93.184.216.34"];
 type Handler = (req: IncomingMessage, res: ServerResponse, body: any) => void | Promise<void>;
 
@@ -224,9 +225,9 @@ describe("Conversation", () => {
 
 describe("POST /chat", () => {
   const start = (env = {}) => (app = buildApp(
-    loadConfig({ ADRAL_API_KEY: KEY, ADRAL_API_BASE_URL: base, LOG_LEVEL: "silent", ...env }), { lookup: publicDns }));
+    loadConfig({ ADRAL_API_KEY: KEY, ADRAL_API_BASE_URL: base, LOG_LEVEL: "silent", BROWSER_ENABLED: "false", ...env }), { lookup: publicDns }));
   const post = (payload: unknown, headers = {}) =>
-    app!.inject({ method: "POST", url: "/chat", payload: payload as object, headers: { host: "localhost:3001", ...headers } });
+    app!.inject({ method: "POST", url: "/chat", payload: payload as object, headers: { host: "localhost:3001", ...SESSION, ...headers } });
   const say = (text: string, extra = {}) => post({ conversationId: "c1", text, ...extra });
   const events = (body: string) =>
     body.split("\n\n").filter((e) => e.startsWith("data:")).map((e) => JSON.parse(e.slice(5)));
@@ -250,7 +251,7 @@ describe("POST /chat", () => {
     await say("secret one");
     await post({ conversationId: "c2", text: "hello" });
     expect(JSON.stringify(requests[1]!.body)).not.toContain("secret one");
-    expect((await app!.inject({ method: "DELETE", url: "/conversations/c1", headers: { host: "localhost" } })).statusCode).toBe(204);
+    expect((await app!.inject({ method: "DELETE", url: "/conversations/c1", headers: { host: "localhost", ...SESSION } })).statusCode).toBe(204);
     await say("fresh");
     expect(JSON.stringify(requests[2]!.body)).not.toContain("secret one");
   });
@@ -316,8 +317,16 @@ describe("POST /chat", () => {
   });
 
   it("is 503 without Adral settings, and works without LiveKit ones", async () => {
-    start({ ADRAL_API_KEY: "" });
-    expect((await say("hi")).statusCode).toBe(503);
+    for (const key of ["", undefined, "   ", "[PASTE KEY]"]) {
+      start({ ADRAL_API_KEY: key });
+      const r = await say("hi");
+      expect(r.statusCode).toBe(503);
+      expect(r.json()).toEqual({ error: { code: "not_configured", message: "Adral API key not configured. Add your key to enable AI features." } });
+      await app!.close();
+    }
+    expect(requests).toEqual([]); // and nothing stood in for it
+    start({ ADRAL_API_BASE_URL: "ftp://example.com" });
+    expect((await say("hi")).json().error.message).toContain("ADRAL_API_BASE_URL");
   });
 
   it.each([
@@ -337,7 +346,7 @@ describe("POST /chat", () => {
   ])("refuses a cross-site request: %j", async (headers, code) => {
     start();
     const r = await app!.inject({
-      method: "POST", url: "/chat", headers: { host: "localhost:3001", "content-type": "application/json", ...headers },
+      method: "POST", url: "/chat", headers: { host: "localhost:3001", "content-type": "application/json", ...SESSION, ...headers },
       payload: JSON.stringify({ conversationId: "c1", text: "hi" }) });
     expect(r.statusCode).toBe(code);
     expect(requests).toHaveLength(0);
@@ -345,7 +354,7 @@ describe("POST /chat", () => {
 
   it("refuses cross-site cancel and delete, which need no body", async () => {
     start();
-    const headers = { host: "localhost:3001", origin: "https://evil.example" };
+    const headers = { host: "localhost:3001", origin: "https://evil.example", ...SESSION };
     expect((await app!.inject({ method: "POST", url: "/chat/c1/cancel", headers })).statusCode).toBe(403);
     expect((await app!.inject({ method: "DELETE", url: "/conversations/c1", headers })).statusCode).toBe(403);
   });
@@ -363,7 +372,7 @@ describe("POST /chat", () => {
       return app!.listen({ host: "127.0.0.1", port: 0 });
     };
     const send = (url: string, text: string, signal?: AbortSignal) => fetch(`${url}/chat`, {
-      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ conversationId: "c1", text }), signal });
+      method: "POST", headers: { "content-type": "application/json", ...SESSION }, body: JSON.stringify({ conversationId: "c1", text }), signal });
     const until = async (reader: ReadableStreamDefaultReader<Uint8Array>, needle: string) => {
       let seen = "";
       while (!seen.includes(needle)) seen += new TextDecoder().decode((await reader.read()).value);
@@ -384,7 +393,7 @@ describe("POST /chat", () => {
       const reader = (await send(url, "hi")).body!.getReader();
       await until(reader, "Once");
       expect((await send(url, "too soon")).status).toBe(409);
-      const cancel = await fetch(`${url}/chat/c1/cancel`, { method: "POST" });
+      const cancel = await fetch(`${url}/chat/c1/cancel`, { method: "POST", headers: SESSION });
       expect(await cancel.json()).toEqual({ cancelled: true });
       await until(reader, '"cancelled"');
       await vi.waitFor(() => expect(closed).toHaveBeenCalled());

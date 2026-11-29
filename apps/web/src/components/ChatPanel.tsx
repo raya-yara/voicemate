@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type KeyboardEvent } from "react";
 import { active, titleOf, type ConversationAction, type ConversationState } from "../conversations";
+import { NO_KEY } from "../health";
 import type { VoiceStatus } from "../status";
 import type { Live } from "../useChat";
 import { Icon } from "./Icon";
@@ -14,16 +15,21 @@ interface Props {
   onCancel: () => void;
   onClear: () => void;
   onStopSpeaking: () => void;
+  /** AI can't be used until a key is added. */
+  noKey: boolean;
   theme: "light" | "dark";
   onToggleTheme: () => void;
 }
 
 const MAX_TEXT = 8000;
 
-export function ChatPanel({ state, dispatch, status, live, onSend, onCancel, onClear, onStopSpeaking, theme, onToggleTheme }: Props) {
+export function ChatPanel({ state, dispatch, status, live, onSend, onCancel, onClear, onStopSpeaking, noKey, theme, onToggleTheme }: Props) {
   const conversation = active(state);
   const [drawer, setDrawer] = useState(false);
-  const [confirming, setConfirming] = useState(false);
+  // Held by id, so a pending "Clear?" can never apply to a different conversation.
+  const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  const confirming = confirmingId === conversation.id;
+  const setConfirming = (on: boolean) => setConfirmingId(on ? conversation.id : null);
   const [draft, setDraft] = useState("");
   const list = useRef<HTMLDivElement>(null);
   const following = useRef(true);
@@ -41,9 +47,6 @@ export function ChatPanel({ state, dispatch, status, live, onSend, onCancel, onC
     const box = list.current;
     if (box && following.current) box.scrollTop = box.scrollHeight;
   }, [conversation.id, conversation.messages.length, here?.text]);
-
-  // A pending "Clear?" must never apply to a different conversation.
-  useEffect(() => setConfirming(false), [conversation.id]);
 
   useEffect(() => {
     const box = input.current;
@@ -112,7 +115,7 @@ export function ChatPanel({ state, dispatch, status, live, onSend, onCancel, onC
         {conversation.messages.length === 0 ? (
           <div className="empty">
             <h2>What should we do?</h2>
-            <p>Type a question or request below. Voice and browser control are added in later phases.</p>
+            <p>{noKey ? NO_KEY : "Type a question, or ask VoiceMate to do something in the browser."}</p>
           </div>
         ) : (
           <ol>

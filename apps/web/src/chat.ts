@@ -1,10 +1,18 @@
-import type { Message } from "./conversations";
+import { clientHeader, type Browser } from "./chrome";
+import type { Conversation, Message } from "./conversations";
 
-export type DoneReason = "stop" | "length" | "filtered" | "cancelled" | "tools_planned" | "tools_refused";
+export type DoneReason = "stop" | "length" | "filtered" | "cancelled" | "tools_planned" | "tools_refused" | "step_limit";
 
-export type Plan =
-  | { id: string; name: string; state: "planned"; summary: string }
-  | { id: string; name: string; state: "refused"; reason: string };
+const PLAN_STATES = ["planned", "refused", "running", "done", "failed", "awaiting_approval", "rejected", "cancelled"] as const;
+
+/** One tool call and how far it has got. */
+export interface Plan {
+  id: string;
+  name: string;
+  state: (typeof PLAN_STATES)[number];
+  summary: string;
+  detail?: string;
+}
 
 export type ChatEvent =
   | { type: "start" }
@@ -13,7 +21,7 @@ export type ChatEvent =
   | { type: "done"; reason: DoneReason }
   | { type: "error"; message: string };
 
-const REASONS: DoneReason[] = ["stop", "length", "filtered", "cancelled", "tools_planned", "tools_refused"];
+const REASONS: DoneReason[] = ["stop", "length", "filtered", "cancelled", "tools_planned", "tools_refused", "step_limit"];
 const isText = (value: unknown): value is string => typeof value === "string";
 
 /** One server event, or null for anything unrecognised. */
@@ -29,9 +37,10 @@ export function parseEvent(data: string): ChatEvent | null {
   if (e?.type === "done" && REASONS.includes(e.reason)) return { type: "done", reason: e.reason };
   if (e?.type === "error" && isText(e.message)) return { type: "error", message: e.message };
   if (e?.type === "tool" && isText(e.id) && isText(e.name)) {
-    const { id, name } = e;
-    if (e.state === "planned" && isText(e.summary)) return { type: "tool", plan: { id, name, state: "planned", summary: e.summary } };
-    if (e.state === "refused" && isText(e.reason)) return { type: "tool", plan: { id, name, state: "refused", reason: e.reason } };
+    const { id, name, state } = e;
+    if (!PLAN_STATES.includes(state)) return null;
+    const summary = isText(e.summary) ? e.summary : state === "refused" && isText(e.reason) ? e.reason : null;
+    if (summary !== null) return { type: "tool", plan: { id, name, state, summary, ...(isText(e.detail) ? { detail: e.detail } : {}) } };
   }
   return null;
 }
@@ -65,17 +74,24 @@ export function historyFor(messages: Message[]): { role: "user" | "assistant"; t
     .slice(-40);
 }
 
+type Owner = Pick<Conversation, "id" | "key">;
+const owner = ({ key }: Owner) => ({ "x-voicemate-session": key });
+
+/** A plan's newest state replaces its earlier ones. */
+export const withPlan = (plans: Plan[], plan: Plan): Plan[] =>
+  plans.some((p) => p.id === plan.id) ? plans.map((p) => (p.id === plan.id ? plan : p)) : [...plans, plan];
+
 const LOST = "The connection to the VoiceMate server was lost. Check that it's running, then try again.";
 
 /** Always ends with exactly one done or error event, unless aborted, when it just ends. */
 export async function* streamChat(
-  request: { conversationId: string; text: string; history: Message[] }, signal: AbortSignal,
+  { conversation, text, browser }: { conversation: Conversation; text: string; browser: Browser }, signal: AbortSignal,
 ): AsyncGenerator<ChatEvent, void> {
   try {
     const response = await fetch("/api/chat", {
       method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ ...request, history: historyFor(request.history) }),
+      headers: { "content-type": "application/json", ...owner(conversation), ...clientHeader() },
+      body: JSON.stringify({ conversationId: conversation.id, text, browser, history: historyFor(conversation.messages) }),
       signal,
     });
     if (!response.ok || !response.body) {
@@ -96,8 +112,25 @@ export async function* streamChat(
 const ignore = () => {};
 const TIMEOUT = 5000;
 
-export const cancelChat = (id: string): Promise<unknown> =>
-  fetch(`/api/chat/${id}/cancel`, { method: "POST", signal: AbortSignal.timeout(TIMEOUT) }).catch(ignore);
+export const cancelChat = (c: Owner): Promise<unknown> =>
+  fetch(`/api/chat/${c.id}/cancel`, { method: "POST", headers: owner(c), signal: AbortSignal.timeout(TIMEOUT) }).catch(ignore);
 
-export const forgetChat = (id: string): Promise<unknown> =>
-  fetch(`/api/conversations/${id}`, { method: "DELETE", signal: AbortSignal.timeout(TIMEOUT) }).catch(ignore);
+export const forgetChat = (c: Owner): Promise<unknown> =>
+  fetch(`/api/conversations/${c.id}`, { method: "DELETE", headers: owner(c), signal: AbortSignal.timeout(TIMEOUT) }).catch(ignore);
+
+/** Null once the server has the answer, or what went wrong. */
+export async function decideApproval(c: Owner, approvalId: string, approve: boolean): Promise<string | null> {
+  try {
+    const response = await fetch(`/api/approvals/${approvalId}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...owner(c) },
+      body: JSON.stringify({ conversationId: c.id, decision: approve ? "approve" : "reject" }),
+      signal: AbortSignal.timeout(TIMEOUT),
+    });
+    if (response.ok) return null;
+    const message = (await response.json().catch(() => null))?.error?.message;
+    return isText(message) ? message : "Your answer could not be sent.";
+  } catch {
+    return "Your answer could not be sent.";
+  }
+}

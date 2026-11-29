@@ -10,6 +10,7 @@ COPY apps/server apps/server
 RUN pnpm --filter @voicemate/server build \
   && pnpm --filter @voicemate/server deploy --legacy --prod /out
 
+# No browser here: in Docker it has a container of its own (docker/browser).
 FROM node:24-alpine
 ENV NODE_ENV=production
 WORKDIR /app

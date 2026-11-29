@@ -6,6 +6,7 @@ import react from "@vitejs/plugin-react";
 const proxy = {
   "/api": {
     target: "http://127.0.0.1:3001",
+    ws: true, // the live browser view
     rewrite: (path: string) => path.replace(/^\/api/, ""),
   },
 };

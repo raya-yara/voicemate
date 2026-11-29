@@ -1,20 +1,23 @@
 import { useEffect, useReducer, useState } from "react";
-import { BrowserPanel, type BrowserView } from "./components/BrowserPanel";
+import { BrowserPanel } from "./components/BrowserPanel";
 import { ChatPanel } from "./components/ChatPanel";
 import { SplitPane } from "./components/SplitPane";
 import { forgetChat } from "./chat";
 import { active, parseState, reducer } from "./conversations";
-import { useHealth } from "./health";
+import { needsKey, useHealth, wrongSettings } from "./health";
 import { VOICE_STATUSES, type VoiceStatus } from "./status";
 import { read, write } from "./storage";
+import type { BrowserState } from "./live";
+import { useBrowser } from "./useBrowser";
 import { useChat } from "./useChat";
+import { useChrome } from "./useChrome";
 
 // Development only (pnpm dev, ?preview): pick any voice or browser state to review its look.
 const PREVIEW = import.meta.env.DEV && new URLSearchParams(location.search).has("preview");
 
-const SAMPLE: BrowserView = {
-  url: "https://example.com/", title: "Example Domain", loading: true,
-  action: "Reading the page", canGoBack: true, canGoForward: false,
+const SAMPLE: BrowserState = {
+  status: "loading", url: "https://example.com/", title: "Example Domain", tabs: 1, error: null,
+  action: { step: 1, name: "read_page", summary: "Read the page", state: "running" },
 };
 
 export function App() {
@@ -23,6 +26,8 @@ export function App() {
   const [previewStatus, setPreviewStatus] = useState<VoiceStatus | null>(null);
   const status = previewStatus ?? chat.status;
   const current = active(state);
+  const chrome = useChrome();
+  const browser = useBrowser(current, chrome.ready ? chrome.choice : null);
   const [theme, setTheme] = useState<"light" | "dark">(() =>
     document.documentElement.dataset.theme === "dark" ? "dark" : "light");
   const [showing, setShowing] = useState<"chat" | "browser">("chat");
@@ -31,9 +36,9 @@ export function App() {
   useEffect(() => write("conversations", JSON.stringify(state)), [state]);
 
   const clear = () => {
-    const { id } = current;
-    if (chat.live?.conversationId === id) chat.stop();
-    void chat.stopping.current.then(() => forgetChat(id));
+    const old = current;
+    if (chat.live?.conversationId === old.id) chat.stop();
+    void chat.stopping.current.then(() => forgetChat(old));
     dispatch({ type: "clear" });
   };
 
@@ -50,7 +55,8 @@ export function App() {
         {(["chat", "browser"] as const).map((panel) => (
           <button key={panel} aria-pressed={showing === panel} onClick={() => setShowing(panel)}>
             {panel === "chat" ? "Chat" : "Browser"}
-            {panel === "browser" && (health.state === "incomplete" || health.state === "unreachable") && (
+            {panel === "browser" && browser.approvals.length > 0 ? <span className="attention">Approval needed</span>
+              : panel === "browser" && (needsKey(health) || wrongSettings(health).length > 0 || health.state === "unreachable") && (
               <span className="attention">Setup needed</span>
             )}
           </button>
@@ -58,10 +64,10 @@ export function App() {
       </div>
       <SplitPane showing={showing}
         left={<ChatPanel state={state} dispatch={dispatch} status={status}
-          live={chat.live} onSend={(text) => void chat.send(current, text)} onCancel={chat.stop} onClear={clear}
+          live={chat.live} onSend={(text) => void chat.send(current, text, chrome.choice)} onCancel={chat.stop} onClear={clear} noKey={needsKey(health)}
           onStopSpeaking={() => PREVIEW && setPreviewStatus("Interrupted")} theme={theme} onToggleTheme={toggleTheme} />}
-        right={<BrowserPanel view={PREVIEW && status === "Browser working" ? SAMPLE : null}
-          plans={chat.planSet?.conversationId === current.id ? chat.planSet.plans : []} health={health} recheck={recheck} />}
+        right={<BrowserPanel browser={PREVIEW && previewStatus === "Browser working" ? { ...browser, state: SAMPLE } : browser}
+          plans={chat.planSet?.conversationId === current.id ? chat.planSet.plans : []} health={health} recheck={recheck} chrome={chrome} />}
       />
       {PREVIEW && (
         <label className="preview">

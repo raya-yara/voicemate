@@ -701,10 +701,10 @@ function renderBridge() {
 
 function openSettings() {
   els.devTools.checked = state.settings.devTools;
-  els.bridgeEnabled.checked = state.settings.bridgeEnabled;
+  if (els.bridgeEnabled) els.bridgeEnabled.checked = state.settings.bridgeEnabled;
   els.serverUrl.value = state.settings.baseUrl;
-  els.installCommand.textContent = `node bridge/install.mjs ${chrome.runtime.id}`;
-  els.mcpCommand.textContent = 'claude mcp add adral-browser -- node "$(pwd)/bridge/mcp.mjs"';
+  if (els.installCommand) els.installCommand.textContent = `node bridge/install.mjs ${chrome.runtime.id}`;
+  if (els.mcpCommand) els.mcpCommand.textContent = 'claude mcp add adral-browser -- node "$(pwd)/bridge/mcp.mjs"';
   renderBridge();
   setView("settings");
 }
