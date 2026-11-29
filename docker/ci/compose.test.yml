@@ -1,0 +1,17 @@
+# TEST ONLY: docker compose -f docker-compose.yml -f docker/ci/compose.test.yml up
+# Points the server at a scripted stand-in for Adral that shares its network, and nothing else can reach.
+services:
+  server:
+    environment:
+      ADRAL_API_KEY: test-only-not-a-key
+      ADRAL_API_BASE_URL: http://127.0.0.1:9000/v1
+  scripted-model:
+    image: node:24-alpine
+    network_mode: "service:server"
+    depends_on:
+      server:
+        condition: service_started
+    volumes:
+      - ./docker/ci/scripted-model.mjs:/scripted-model.mjs:ro
+    command: ["node", "/scripted-model.mjs"]
+    restart: unless-stopped

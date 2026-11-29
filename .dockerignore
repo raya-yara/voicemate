@@ -1,0 +1,8 @@
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+.git
+.env
+.env.*
+adral-chrome-extension/voicemate/docker.json
+.voicemate

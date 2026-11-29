@@ -1,0 +1,20 @@
+{
+  "name": "adral-voicemate",
+  "private": true,
+  "packageManager": "pnpm@11.17.0",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "dev": "pnpm -r --parallel dev",
+    "dev:server": "pnpm --filter @voicemate/server dev",
+    "dev:web": "pnpm --filter @voicemate/web dev",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "oxlint --deny-warnings apps",
+    "test": "pnpm -r test"
+  },
+  "devDependencies": {
+    "oxlint": "1.95.0"
+  }
+}

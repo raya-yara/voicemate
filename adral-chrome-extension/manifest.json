@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "VoiceMate",
   "short_name": "VoiceMate",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "description": "VoiceMate in your browser: give it a job and it reads pages, clicks, types and works across tabs, now or on a schedule.",
   "minimum_chrome_version": "121",
   "icons": {
@@ -56,8 +56,13 @@
     "debugger",
     "alarms",
     "notifications",
-    "webNavigation"
+    "webNavigation",
+    "declarativeNetRequest"
   ],
+  "options_ui": {
+    "page": "voicemate/options.html",
+    "open_in_tab": true
+  },
   "host_permissions": [
     "<all_urls>"
   ]

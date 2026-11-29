@@ -10,6 +10,8 @@ import { loadSettings } from "./lib/auth.js";
 import { Bridge } from "./lib/bridge.js";
 import { ScheduleManager } from "./lib/schedule.js";
 import { TaskManager } from "./lib/tasks.js";
+import { Link } from "./voicemate/link.js";
+import { Work } from "./voicemate/work.js";
 
 const panels = new Map(); // port -> { taskId, windowId }
 let pendingOpen = null;   // a task a notification asked to show, for the next panel that opens
@@ -151,6 +153,28 @@ function startUp() {
 }
 chrome.runtime.onInstalled.addListener(startUp);
 chrome.runtime.onStartup.addListener(startUp);
+
+// ---- VoiceMate on this computer (voicemate/) ----
+
+const work = new Work();
+const link = new Link(work);
+work.link = link;
+
+// Only this extension's own pages may ask. Content scripts run in web pages, and may not.
+chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  if (!String(message?.type).startsWith("voicemate:") || message.type === "voicemate:state") return;
+  if (sender.id !== chrome.runtime.id || sender.url !== chrome.runtime.getURL("voicemate/options.html")) return;
+  const requests = {
+    "voicemate:details": () => link.details(),
+    "voicemate:pair": () => link.pair(message.code, message.port),
+    "voicemate:pause": () => link.setPaused(message.paused === true),
+    "voicemate:unpair": () => link.unpair(),
+  };
+  Promise.resolve(requests[message.type]?.()).then((result) => reply(result ?? {}), (error) => reply({ error: error.message }));
+  return true;
+});
+
+link.start();
 
 // Every service-worker start: reconnect the bridge if the user left it on.
 loadSettings().then((settings) => bridge.setEnabled(settings.bridgeEnabled));
