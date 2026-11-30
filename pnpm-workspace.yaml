@@ -2,6 +2,10 @@ packages:
   - apps/*
 
 # Dependencies' install scripts don't run unless allowed here. esbuild's only optimises its launcher;
-# the binary itself arrives as an ordinary package.
+# the binary itself arrives as an ordinary package. The voice worker's two are not needed either:
+# onnxruntime-node ships its CPU binaries and its script only fetches CUDA ones, and local-inference's
+# script is empty (its binaries come as optional packages).
 allowBuilds:
+  '@livekit/local-inference': false
   esbuild: false
+  onnxruntime-node: false

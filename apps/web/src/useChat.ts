@@ -1,18 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch } from "react";
-import { cancelChat, streamChat, withPlan, type DoneReason, type Plan } from "./chat";
+import { cancelChat, NOTES, streamChat, withPlan, type DoneReason, type Plan } from "./chat";
 import type { Browser } from "./chrome";
 import type { Conversation, ConversationAction, Message } from "./conversations";
 import { NO_KEY } from "./health";
 import type { VoiceStatus } from "./status";
-
-const NOTES: Partial<Record<DoneReason, string>> = {
-  length: "The reply was cut short because it reached the length limit.",
-  filtered: "Adral withheld the reply.",
-  cancelled: "Stopped.",
-  tools_planned: "Planned only. Nothing was opened or changed: browser control arrives in a later phase.",
-  tools_refused: "VoiceMate blocked every action it was asked to take.",
-  step_limit: "Stopped after the most actions allowed for one request.",
-};
 
 /** The reply being received. It joins the saved conversation only once it ends. */
 export interface Live {

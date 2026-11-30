@@ -5,6 +5,7 @@ RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/server/package.json apps/server/
 COPY apps/web/package.json apps/web/
+COPY apps/voice/package.json apps/voice/
 RUN pnpm install --frozen-lockfile --filter @voicemate/server
 COPY apps/server apps/server
 RUN pnpm --filter @voicemate/server build \

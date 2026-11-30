@@ -52,6 +52,14 @@ ${COMMON}`;
 const OWN_CHROME = `
 - You are working in the user's own Chrome, signed in to their accounts, in tabs of your own. What you read there is private: use only what the request needs, and don't repeat private details the user didn't ask for. Only open sites the request calls for.`;
 
+/** For turns that arrive by voice: what the model writes is spoken, and what the user said was heard. */
+export const VOICE_PROMPT = `
+- This conversation is spoken. Your words are read aloud by text-to-speech, and the user's words come from speech recognition, which can mishear: if a request is unclear, ask one short question.
+- Keep each reply to one to three short sentences. Don't read out web addresses, element refs or long numbers unless the user asks.
+- Reply in the language the user spoke: English, Tamil, Hindi or Telugu, or English mixed with one of them. Write Tamil, Hindi and Telugu words in their own script and keep English words in English.
+- Before you start browser work, say in a few words what you are about to do, so the user isn't left in silence.
+- When an action waits for approval, the app asks the user aloud. Don't ask them yourself.`;
+
 const NOT_RUN = JSON.stringify({ status: "not_run", reason: "Browser tools are not connected yet. Nothing happened." });
 const SKIPPED = JSON.stringify({ status: "skipped", reason: "An earlier action in this batch did not succeed, so this one was not done." });
 const STOPPED = JSON.stringify({ status: "cancelled", reason: "Stopped by the user." });
@@ -115,6 +123,8 @@ export interface TurnOptions {
   maxSteps?: number;
   /** The browser is the user's own Chrome, with their accounts. */
   ownChrome?: boolean;
+  /** The user is speaking, and the reply will be spoken. */
+  voice?: boolean;
 }
 
 export async function runTurn(options: TurnOptions): Promise<void> {
@@ -134,7 +144,8 @@ export async function runTurn(options: TurnOptions): Promise<void> {
       let finish: FinishReason = "other";
       const outOfSteps = steps >= maxSteps;
       const messages: ChatMessage[] = [
-        { role: "system", content: executor ? BROWSER_PROMPT + (options.ownChrome ? OWN_CHROME : "") : SYSTEM_PROMPT }, ...history, ...compact(turn),
+        { role: "system", content: (executor ? BROWSER_PROMPT + (options.ownChrome ? OWN_CHROME : "") : SYSTEM_PROMPT) + (options.voice ? VOICE_PROMPT : "") },
+        ...history, ...compact(turn),
         ...(outOfSteps ? [{ role: "system" as const, content: "You have used all the actions allowed for this request. Tell the user what you found or did and what is left." }] : []),
       ];
       for await (const event of client.stream({ messages, tools: outOfSteps ? undefined : TOOL_DEFINITIONS, signal })) {

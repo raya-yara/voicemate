@@ -14,6 +14,7 @@ import { AdralClient } from "./llm/client.js";
 import { ConversationStore } from "./llm/conversation.js";
 import type { CompletionClient } from "./llm/types.js";
 import { protectHosts, type Lookup } from "./tools/url-guard.js";
+import { voiceRoutes } from "./voice.js";
 
 export interface HealthResponse {
   /** "degraded": the process is healthy but cannot do its job until configuration is fixed. */
@@ -125,6 +126,7 @@ export function buildApp(config: Config, options: AppOptions = {}): FastifyInsta
     keys, approvals, choices, store: new ConversationStore(), allowedHosts: config.allowedHosts, lookup: options.lookup,
     maxSteps: config.browser?.maxSteps, docker, chrome: bridge ? { bridge, pairing } : null,
   });
+  voiceRoutes(app, { config, keys });
 
   return app;
 }

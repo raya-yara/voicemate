@@ -1,10 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type KeyboardEvent } from "react";
 import { active, titleOf, type ConversationAction, type ConversationState } from "../conversations";
 import { NO_KEY } from "../health";
+import type { Approval } from "../live";
 import type { VoiceStatus } from "../status";
 import type { Live } from "../useChat";
+import type { Voice } from "../useVoice";
 import { Icon } from "./Icon";
 import { StatusBadge, Waveform } from "./Voice";
+import { VoiceMode } from "./VoiceMode";
 
 interface Props {
   state: ConversationState;
@@ -19,11 +22,17 @@ interface Props {
   noKey: boolean;
   theme: "light" | "dark";
   onToggleTheme: () => void;
+  voice: Voice;
+  /** The oldest approval waiting in this conversation, for voice mode. */
+  approval: Approval | null;
+  onDecide: (approvalId: string, approve: boolean) => Promise<string | null>;
 }
 
 const MAX_TEXT = 8000;
 
-export function ChatPanel({ state, dispatch, status, live, onSend, onCancel, onClear, onStopSpeaking, noKey, theme, onToggleTheme }: Props) {
+export function ChatPanel({
+  state, dispatch, status, live, onSend, onCancel, onClear, onStopSpeaking, noKey, theme, onToggleTheme, voice, approval, onDecide,
+}: Props) {
   const conversation = active(state);
   const [drawer, setDrawer] = useState(false);
   // Held by id, so a pending "Clear?" can never apply to a different conversation.
@@ -146,10 +155,18 @@ export function ChatPanel({ state, dispatch, status, live, onSend, onCancel, onC
         {tooLong && (
           <p className="toolong" role="alert">Too long to send. The limit is {MAX_TEXT.toLocaleString()} characters.</p>
         )}
+        {voice.failure && (
+          <p className="toolong voice-failure" role="alert">
+            {voice.failure}
+            <button className="text" onClick={voice.dismiss}>Dismiss</button>
+          </p>
+        )}
         <div className="entry">
           <textarea ref={input} rows={1} value={draft} placeholder="Message VoiceMate" aria-label="Message VoiceMate"
             onChange={(event) => setDraft(event.target.value)} onKeyDown={onInputKey} />
-          <button className="icon mic" disabled aria-label="Microphone (not available yet)" title="Voice input arrives in a later phase">
+          <button className="icon mic" onClick={voice.open} disabled={!voice.ready || !!live}
+            aria-label={voice.ready ? "Talk to VoiceMate" : "Voice isn't set up on this server"}
+            title={!voice.ready ? "Voice isn't set up on this server" : live ? "Wait for the reply to finish" : "Talk to VoiceMate"}>
             <Icon name="mic" />
           </button>
           {live ? (
@@ -159,6 +176,8 @@ export function ChatPanel({ state, dispatch, status, live, onSend, onCancel, onC
           )}
         </div>
       </footer>
+
+      {voice.phase !== "off" && <VoiceMode voice={voice} status={status} approval={approval} onDecide={onDecide} />}
 
       {drawer && (
         <>

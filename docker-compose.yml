@@ -31,7 +31,10 @@ services:
       LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
       LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
       ADRAL_MODEL: ${ADRAL_MODEL:-}
-      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-}
+      # "server": the voice worker's name for it on the edge network.
+      ALLOWED_HOSTS: server,${ALLOWED_HOSTS:-}
+      VOICE_MAX_SESSIONS: ${VOICE_MAX_SESSIONS:-}
+      VOICE_MAX_MINUTES: ${VOICE_MAX_MINUTES:-}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       BROWSER_MODE: docker
       BROWSER_MAX_SESSIONS: ${BROWSER_MAX_SESSIONS:-}
@@ -106,6 +109,48 @@ services:
       start_period: 5s
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+  # Talking to VoiceMate. Only with COMPOSE_PROFILES=voice, since it needs a LiveKit project. It
+  # listens and speaks through LiveKit, hears and speaks with OpenRouter (the chat's key, when the chat
+  # uses OpenRouter) or Sarvam, and runs each turn through the server like the web app does. It
+  # connects out only: nothing is published.
+  voice:
+    profiles: [voice]
+    build:
+      context: .
+      dockerfile: apps/voice/Dockerfile
+    depends_on:
+      server:
+        condition: service_healthy
+    environment:
+      LIVEKIT_URL: ${LIVEKIT_URL:-}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      ADRAL_API_KEY: ${ADRAL_API_KEY:-}
+      ADRAL_API_BASE_URL: ${ADRAL_API_BASE_URL:-}
+      SARVAM_API_KEY: ${SARVAM_API_KEY:-}
+      VOICE_STT_MODEL: ${VOICE_STT_MODEL:-}
+      VOICE_TTS_MODEL: ${VOICE_TTS_MODEL:-}
+      VOICE_SPEAKER: ${VOICE_SPEAKER:-}
+      VOICEMATE_SERVER_URL: http://server:3001
+      HOME: /tmp
+    networks: [edge]
+    tmpfs:
+      - /tmp:mode=1777,size=256m
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8081/').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 30s
+    mem_limit: 1536m
+    pids_limit: 256
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    init: true
     restart: unless-stopped
 
 networks:

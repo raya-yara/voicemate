@@ -2,7 +2,8 @@
 
 Talk to an AI on the left, and watch it work in a real browser on the right. VoiceMate opens pages,
 searches, reads, clicks and types in a Chromium you can see live, and asks you before it submits, sends,
-buys or deletes anything. A working prototype: typed requests work, voice does not yet.
+buys or deletes anything. Type, or talk: in English, Tamil, Hindi, Telugu, or English mixed with one
+of them (see [Voice](#voice)).
 
 ## Start
 
@@ -34,7 +35,9 @@ apps/server              Node.js + TypeScript + Fastify
   src/tools              Browser tool registry and URL guard
   src/browser            Chromium sessions, guard proxy, actions, approvals, live view
   src/bridge             Connection to your own Chrome, through the extension
-apps/web                 React + TypeScript + Vite: the two-panel workspace
+  src/voice.ts           Voice tokens: who may talk, and sending the voice worker along
+apps/voice               The voice worker: LiveKit Agents, speech through OpenRouter or Sarvam, spoken approvals
+apps/web                 React + TypeScript + Vite: the two-panel workspace and voice mode
 adral-chrome-extension   The extension; voicemate/ in it connects your Chrome to this app
 docker/                  The browser container and the secret it shares with the server
 docker-compose.yml       Runs everything, with health checks
@@ -48,14 +51,16 @@ public: never commit `.env`.** These are all the variables in it.
 | API keys | Purpose | Default | With Docker |
 | --- | --- | --- | --- |
 | `ADRAL_API_KEY` | Turns the AI on. From adral.ai, under Profile, API keys | none | Yes |
-| `LIVEKIT_API_KEY` | For voice, in a later version | none | Passed on, but nothing uses it yet |
-| `LIVEKIT_API_SECRET` | For voice, in a later version | none | Passed on, but nothing uses it yet |
+| `LIVEKIT_API_KEY` | Voice: your LiveKit Cloud project's key | none | Yes |
+| `LIVEKIT_API_SECRET` | Voice: your LiveKit Cloud project's secret | none | Yes |
+| `OPENROUTER_API_KEY` | Voice: hearing and speaking through OpenRouter. Not needed when `ADRAL_API_BASE_URL` is OpenRouter: `ADRAL_API_KEY` is used | none | Yes |
+| `SARVAM_API_KEY` | Voice: hearing and speaking through Sarvam instead of OpenRouter | none | Yes |
 
 | Services | Purpose | Default | With Docker |
 | --- | --- | --- | --- |
 | `ADRAL_API_BASE_URL` | Address of the Adral Developer API | `https://adral.ai/api/v1` | Yes |
 | `ADRAL_MODEL` | Adral model that answers | `adral/fast` | Yes |
-| `LIVEKIT_URL` | For voice, in a later version | none | Passed on, but nothing uses it yet |
+| `LIVEKIT_URL` | Voice: your LiveKit Cloud project's address, `wss://…` | none | Yes |
 | `SEARCH_URL` | Where `search` goes; the query is added at the end | `https://en.wikipedia.org/w/index.php?fulltext=1&ns0=1&search=` | Yes |
 
 | Server | Purpose | Default | With Docker |
@@ -82,9 +87,57 @@ public: never commit `.env`.** These are all the variables in it.
 | `BROWSER_MAX_STEPS` | Actions allowed for each message (1 to 100) | `25` | No: always `25` |
 | `APPROVAL_SECONDS` | How long an approval waits for your answer (5 to 600) | `60` | Yes |
 
+| Voice | Purpose | Default | With Docker |
+| --- | --- | --- | --- |
+| `COMPOSE_PROFILES` | `voice` starts the voice worker | none | Yes, and only there |
+| `VOICE_MAX_SESSIONS` | Voice conversations at once (1 to 50) | `3` | Yes |
+| `VOICE_MAX_MINUTES` | Longest a voice conversation lasts, in minutes (1 to 120) | `10` | Yes |
+| `VOICE_STT_MODEL` | OpenRouter model that hears you | `elevenlabs/scribe-v2` | Yes |
+| `VOICE_TTS_MODEL` | OpenRouter model that speaks | `elevenlabs/eleven-v4-turbo` | Yes |
+| `VOICE_SPEAKER` | The voice: an OpenRouter voice name, or a Bulbul v3 voice with Sarvam | `sarah` with OpenRouter | Yes |
+| `VOICEMATE_SERVER_URL` | Where the voice worker finds the server | `http://127.0.0.1:3001` | No: always the server container |
+
 A blank value means the default, and so does a number outside the range given. An invalid `ADRAL_API_KEY` or
 `ADRAL_API_BASE_URL` turns the AI off until it is corrected. Where the last column says *No*, the variable works
 only without Docker, and setting it in `.env` changes nothing in the containers.
+
+## Voice
+
+Press the microphone and VoiceMate's voice mode takes over the left panel: a blob that listens, thinks
+and speaks, with the browser still working on the right. Speak in English, Tamil, Hindi or Telugu, or
+mix English with one of them; VoiceMate answers in the language you used. Talk over it to stop it, or
+tap the blob.
+
+**Setting it up.** Make a LiveKit Cloud project (the free plan is enough to start) and put its URL,
+key and secret in `.env`. Speech goes through OpenRouter: if the chat already uses OpenRouter
+(`ADRAL_API_BASE_URL=https://openrouter.ai/api/v1`), its key is used and there is nothing else to add;
+otherwise set `OPENROUTER_API_KEY`. Then:
+
+- Locally: `pnpm dev` starts the voice worker too. It stays off, saying which settings are missing,
+  until they are all there.
+- Docker: also set `COMPOSE_PROFILES=voice`, then `docker compose up --build`. The `voice` service
+  connects out to LiveKit and OpenRouter; it publishes nothing.
+
+**Speech.** Through OpenRouter, ElevenLabs Scribe v2 hears you: it detects the language of every
+utterance and writes Tamil, Hindi and Telugu in their own scripts, English words in English. ElevenLabs
+v4 Turbo speaks, about a second per sentence, and reads romanised Tamil with Tamil pronunciation. Both
+were checked with Tamil, Telugu, Hindi, English and Tanglish. Set `SARVAM_API_KEY` to use Sarvam
+(`saaras:v3` and Bulbul v3, made for Indian languages, streaming) instead.
+
+**How it works.** The page asks the server for a voice token (`POST /voice/token`), which also sends the
+voice worker to the same LiveKit room. When you stop talking, the worker transcribes what you said and
+sends it to `POST /chat` with the conversation's key, exactly as typing would, marked as spoken so the
+reply is short and in your language. It speaks the reply a sentence at a time as it streams in, and
+relays every turn event to the page, so a spoken turn lands in the transcript and the plan list like a
+typed one. A new request while one is running stops the old one first.
+
+**Approvals.** When an action waits for approval, VoiceMate asks aloud and the card stays on screen.
+Only a clear yes or no counts, in any of the four languages or their Latin spellings (yes, ஆமா, aama,
+हाँ, haan, అవును; no, வேண்டாம், vendaam, नहीं, nahi, వద్దు); anything else is asked again. The answer
+goes straight to `POST /approvals/:id`: the model never hears it and can't decide it.
+
+**Limits.** LiveKit's end-of-turn model doesn't know Tamil or Telugu, so a pause ends your turn. Spoken
+lines of VoiceMate's own (approvals, "still working") exist in English, Tamil, Hindi and Telugu.
 
 ## Run locally
 
@@ -102,7 +155,8 @@ Web: http://127.0.0.1:5173. Server: http://127.0.0.1:3001/health. To run them in
 terminals, use `pnpm dev:server` and `pnpm dev:web`. Keep the server on port 3001 in development;
 the web app's proxy expects it there.
 
-Add `?preview` to the web URL to switch between the voice states.
+Add `?preview` to the web URL to switch between the voice states. The microphone then opens voice
+mode with made-up audio, so its look can be checked without LiveKit.
 
 ## Checks
 
@@ -173,14 +227,21 @@ After changing `src/browser/page-script.ts`, run `pnpm --filter @voicemate/serve
   browsers, so `search` uses Wikipedia unless `SEARCH_URL` says otherwise.
 - **Limit:** a site's own scripts can act on a click that looks harmless, or while typing. Forms sent
   that way are stopped, but background requests cannot be told apart from normal page activity.
+- **Voice.** Your voice goes to LiveKit, and to OpenRouter (which passes it to ElevenLabs) or Sarvam
+  to be transcribed; VoiceMate's replies go to them as text to be spoken. The voice token sends the
+  conversation's key to the voice worker through LiveKit, so the
+  worker can use that one conversation, and nothing else, as you do. Every voice conversation is
+  limited in number and length (`VOICE_MAX_SESSIONS`, `VOICE_MAX_MINUTES`), because there is no sign-in.
 
 ## Chat API
 
 `POST /chat` with `{ conversationId, text, history }` answers with server-sent events: `start`,
 `text`, `tool` (an action and its state), then one `done` or `error`. `POST /chat/:id/cancel` stops a
 reply; `DELETE /conversations/:id` forgets a conversation and closes its browser; `POST
-/approvals/:id` answers an approval. All need the conversation's key in `x-voicemate-session`.
-`/live` is the WebSocket behind the right panel.
+/approvals/:id` answers an approval. `POST /voice/token` with `{ conversationId, browser }` gives `{
+serverUrl, token, maxMinutes }` for a LiveKit room the voice worker joins too, and `POST /voice/end`
+frees the slot. All need the conversation's key in `x-voicemate-session`. `/live` is the WebSocket
+behind the right panel. `POST /chat` also takes `voice: true`, which the voice worker sends.
 
 ## GET /health
 

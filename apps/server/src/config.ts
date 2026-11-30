@@ -31,6 +31,8 @@ export interface Config {
   bridgeFile: string | null;
   /** Null when BROWSER_ENABLED is false: tools are then planned but not run. */
   browser: BrowserOptions | null;
+  /** Limits on spoken conversations. Voice itself is on when the three LiveKit settings are valid. */
+  voice: { maxSessions: number; maxMinutes: number };
   /** Valid values only; a missing or invalid key is absent. */
   values: Partial<Record<RequiredKey, string>>;
   states: Record<RequiredKey, KeyState>;
@@ -165,6 +167,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     logLevel,
     model,
     browser,
+    // Each spoken minute costs speech-to-text, text-to-speech and LiveKit time, and there is no sign-in.
+    voice: { maxSessions: whole("VOICE_MAX_SESSIONS", 3, 1, 50), maxMinutes: whole("VOICE_MAX_MINUTES", 10, 1, 120) },
     docker,
     bridge: !docker && isOn("BRIDGE_ENABLED", true),
     bridgeFile: (env.BRIDGE_FILE ?? "").trim() || null,

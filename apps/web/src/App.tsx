@@ -11,6 +11,7 @@ import type { BrowserState } from "./live";
 import { useBrowser } from "./useBrowser";
 import { useChat } from "./useChat";
 import { useChrome } from "./useChrome";
+import { useVoice } from "./useVoice";
 
 // Development only (pnpm dev, ?preview): pick any voice or browser state to review its look.
 const PREVIEW = import.meta.env.DEV && new URLSearchParams(location.search).has("preview");
@@ -24,7 +25,6 @@ export function App() {
   const [state, dispatch] = useReducer(reducer, null, () => parseState(read("conversations")));
   const chat = useChat(dispatch);
   const [previewStatus, setPreviewStatus] = useState<VoiceStatus | null>(null);
-  const status = previewStatus ?? chat.status;
   const current = active(state);
   const chrome = useChrome();
   const browser = useBrowser(current, chrome.ready ? chrome.choice : null);
@@ -32,11 +32,27 @@ export function App() {
     document.documentElement.dataset.theme === "dark" ? "dark" : "light");
   const [showing, setShowing] = useState<"chat" | "browser">("chat");
   const { health, recheck } = useHealth();
+  const voice = useVoice({ conversation: current, dispatch, browser: chrome.choice, health, preview: PREVIEW });
+  const talking = voice.phase === "on";
+  const status = previewStatus ?? (talking ? voice.status : chat.status);
+  // One reply at a time, typed or spoken.
+  const live = chat.live ?? voice.view.live;
+
+  // The plan list shows the turn that changed last, typed or spoken. Worked out while rendering, as
+  // React suggests for state that follows other values.
+  const [planSource, setPlanSource] = useState({ source: "chat" as "chat" | "voice", chat: chat.planSet, voice: voice.view.plans });
+  if (planSource.chat !== chat.planSet || planSource.voice !== voice.view.plans) {
+    const source = planSource.chat !== chat.planSet ? "chat" : voice.view.plans.length ? "voice" : planSource.source;
+    setPlanSource({ source, chat: chat.planSet, voice: voice.view.plans });
+  }
+  const plans = planSource.source === "voice" ? voice.view.plans
+    : chat.planSet?.conversationId === current.id ? chat.planSet.plans : [];
 
   useEffect(() => write("conversations", JSON.stringify(state)), [state]);
 
   const clear = () => {
     const old = current;
+    voice.close();
     if (chat.live?.conversationId === old.id) chat.stop();
     void chat.stopping.current.then(() => forgetChat(old));
     dispatch({ type: "clear" });
@@ -64,10 +80,12 @@ export function App() {
       </div>
       <SplitPane showing={showing}
         left={<ChatPanel state={state} dispatch={dispatch} status={status}
-          live={chat.live} onSend={(text) => void chat.send(current, text, chrome.choice)} onCancel={chat.stop} onClear={clear} noKey={needsKey(health)}
-          onStopSpeaking={() => PREVIEW && setPreviewStatus("Interrupted")} theme={theme} onToggleTheme={toggleTheme} />}
+          live={live} onSend={(text) => void chat.send(current, text, chrome.choice)} onCancel={chat.stop} onClear={clear} noKey={needsKey(health)}
+          onStopSpeaking={() => (talking && !PREVIEW ? voice.interrupt() : PREVIEW && setPreviewStatus("Interrupted"))}
+          theme={theme} onToggleTheme={toggleTheme}
+          voice={voice} approval={browser.approvals[0] ?? null} onDecide={browser.decide} />}
         right={<BrowserPanel browser={PREVIEW && previewStatus === "Browser working" ? { ...browser, state: SAMPLE } : browser}
-          plans={chat.planSet?.conversationId === current.id ? chat.planSet.plans : []} health={health} recheck={recheck} chrome={chrome} />}
+          plans={plans} health={health} recheck={recheck} chrome={chrome} />}
       />
       {PREVIEW && (
         <label className="preview">

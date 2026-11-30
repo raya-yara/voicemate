@@ -20,6 +20,8 @@ const ChatBody = z.strictObject({
   /** Chosen by the user in the panel. Never by the model, and never changed without them. */
   browser: z.enum(HOSTS).optional(),
   history: z.array(z.strictObject({ role: z.enum(["user", "assistant"]), text: z.string().min(1).max(8000) })).max(40).default([]),
+  /** Sent by the voice worker: the text was spoken, and the reply will be. */
+  voice: z.boolean().optional(),
 });
 const DecisionBody = z.strictObject({ conversationId: Id, decision: z.enum(["approve", "reject"]) });
 
@@ -117,7 +119,7 @@ export function chatRoutes(app: FastifyInstance, { client, keyProblem = NO_KEY, 
     try {
       await runTurn({
         client, conversation, conversationId, text, signal: abort.signal, emit, lookup,
-        executor: choice?.executor, ownChrome: choice?.name === "chrome", maxSteps,
+        executor: choice?.executor, ownChrome: choice?.name === "chrome", maxSteps, voice: parsed.data.voice,
       });
     } catch (error) {
       request.log.error({ name: (error as Error)?.name }, "unexpected chat failure");

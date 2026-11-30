@@ -21,7 +21,17 @@ export type ChatEvent =
   | { type: "done"; reason: DoneReason }
   | { type: "error"; message: string };
 
-const REASONS: DoneReason[] = ["stop", "length", "filtered", "cancelled", "tools_planned", "tools_refused", "step_limit"];
+/** What the transcript says after a reply that ended some way other than normally. */
+export const NOTES: Partial<Record<DoneReason, string>> = {
+  length: "The reply was cut short because it reached the length limit.",
+  filtered: "Adral withheld the reply.",
+  cancelled: "Stopped.",
+  tools_planned: "Planned only. Nothing was opened or changed: browser control arrives in a later phase.",
+  tools_refused: "VoiceMate blocked every action it was asked to take.",
+  step_limit: "Stopped after the most actions allowed for one request.",
+};
+
+const REASONS: DoneReason[] =["stop", "length", "filtered", "cancelled", "tools_planned", "tools_refused", "step_limit"];
 const isText = (value: unknown): value is string => typeof value === "string";
 
 /** One server event, or null for anything unrecognised. */
