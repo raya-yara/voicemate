@@ -301,10 +301,16 @@ describe("network guard", () => {
   it("stops a page from sending itself to an internal address", async () => {
     privateHosts();
     await show("x");
-    for (const url of ["http://127.0.0.1/", "http://loop.example.com/", "file:///C:/", "data:text/html,hi"]) {
+    // Where the page ends up: Chromium's error page, the proxy's refusal, or still where it was.
+    for (const [url, end] of [
+      ["http://127.0.0.1/", "chrome-error://chromewebdata/"], ["http://loop.example.com/", "http://loop.example.com/"],
+      ["file:///C:/", `http://${HOME}`], ["data:text/html,hi", `http://${HOME}`],
+    ] as const) {
       net.dialled.length = 0;
       await inPage("a", `location.href = ${JSON.stringify(url)}; 0`).catch(() => {});
       await new Promise((r) => setTimeout(r, 250));
+      // An error page can be slow to arrive, and would interrupt whatever is opened next.
+      await vi.waitFor(() => expect(manager.get("a")!.page().url()).toBe(end), 5000);
       expect(net.dialled).toEqual([]);
       await show("x");
     }
@@ -772,7 +778,10 @@ describe("approval", () => {
     const seen = answer("reject");
     await show("<form method=post action='http://other.example.com/x?token=abc'><button>Pay 4111111111111111</button></form>");
     await run("click", { ref: (await read()).elements[0].ref });
-    expect(JSON.stringify(seen[0])).not.toMatch(/4111|abc/);
+    // The id is random, so it may hold any letters by chance.
+    const { id, ...card } = seen[0]!;
+    expect(id).toMatch(/^[0-9a-f]{32}$/);
+    expect(JSON.stringify({ ...card, expiresAt: 0 })).not.toMatch(/4111|abc/);
     expect(seen[0]!.details).toEqual([{ label: "Sends to", value: "other.example.com" }]);
   });
 
