@@ -149,3 +149,79 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: screen, path: /tmp/screen*.png, if-no-files-found: ignore }
+
+  # The README's own command, with nothing added to it, on a machine that has never seen VoiceMate.
+  compose-up:
+    name: docker compose up
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+
+      - name: Nothing of VoiceMate is on this machine yet
+        run: |
+          test ! -e .env
+          test ! -e node_modules
+          test -z "$(docker ps -aq)"
+          test -z "$(docker images -q 'voicemate*')"
+          test -z "$(docker volume ls -q --filter name=voicemate)"
+          for name in $(grep -oE '^(# )?[A-Z][A-Z_]+=' .env.example | tr -d '#= '); do
+            if [ -n "${!name:-}" ]; then echo "$name is already set"; exit 1; fi
+          done
+
+      - name: The README says docker compose up
+        run: grep -qx 'docker compose up' README.md
+
+      - name: docker compose up
+        run: |
+          setsid nohup docker compose up > /tmp/up.log 2>&1 < /dev/null &
+          echo $! > /tmp/up.pid
+          sleep 3
+          command=$(tr '\0' ' ' < "/proc/$(cat /tmp/up.pid)/cmdline")
+          echo "running: $command"
+          test "$command" = "docker compose up "
+
+      - name: Every service becomes healthy
+        run: |
+          for i in $(seq 1 450); do
+            if ! kill -0 "$(cat /tmp/up.pid)" 2>/dev/null; then echo "docker compose up ended by itself"; tail -50 /tmp/up.log; exit 1; fi
+            ok=1
+            for s in server browser web; do
+              [ "$(docker inspect -f '{{.State.Health.Status}}' "$(docker compose ps -aq $s)" 2>/dev/null)" = healthy ] || ok=0
+            done
+            [ $ok = 1 ] && break
+            sleep 2
+          done
+          docker compose ps -a
+          test $ok = 1
+          test "$(docker inspect -f '{{.State.ExitCode}}' "$(docker compose ps -aq secret)")" = 0
+
+      - name: The address in the README opens VoiceMate
+        run: |
+          curl -sS --fail --max-time 20 -o /tmp/page.html -w '%{http_code} %{content_type}\n' http://localhost:5173
+          grep -q '<title>Adral VoiceMate</title>' /tmp/page.html
+
+      # Only to look at the screen. The app was built and started without any of this.
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: corepack enable && pnpm install --frozen-lockfile
+
+      - name: The VoiceMate screen opens, and works without a key
+        run: node scripts/screen-check.mjs /tmp/up-screen.png
+        working-directory: apps/server
+
+      - name: It is still running, and stops cleanly
+        run: |
+          kill -0 "$(cat /tmp/up.pid)"
+          docker compose down -v
+          test -z "$(docker ps -aq --filter label=com.docker.compose.project=voicemate)"
+          test -z "$(docker volume ls -q --filter name=voicemate)"
+
+      - name: What happened
+        if: always()
+        run: tail -300 /tmp/up.log || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: up-screen, path: /tmp/up-screen*.png, if-no-files-found: ignore }
