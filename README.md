@@ -11,17 +11,18 @@ You need Docker. Nothing else: no API key, no `.env` file, no browser extension 
 ```
 git clone https://github.com/raya-yara/voicemate.git
 cd voicemate
-docker compose up --build
+docker compose up
 ```
 
-Open **http://localhost:5173**. The first build takes a few minutes. The right panel goes from
+Open **http://localhost:5173**. The first start builds everything and takes a few minutes. After a
+`git pull`, use `docker compose up --build` so that the changes are built too. The right panel goes from
 **Starting** to **Connected** by itself. Press Ctrl+C to stop; `docker compose down -v` removes everything.
 
 **Without a key** the whole app runs, and asking the AI something says: *Adral API key not configured. Add
 your key to enable AI features.* VoiceMate never invents an answer or uses another AI instead.
 
 **To turn the AI on**, copy `.env.example` to `.env`, put an Adral key after `ADRAL_API_KEY=`, and run
-`docker compose up --build` again. Keys come from adral.ai, under Profile, API keys.
+`docker compose up` again. Keys come from adral.ai, under Profile, API keys.
 
 Then try: *Open https://en.wikipedia.org/wiki/Chennai and tell me one fact.*
 
@@ -41,17 +42,49 @@ docker-compose.yml       Runs everything, with health checks
 
 ## Configuration
 
-Everything is optional.
+Everything is optional. Copy `.env.example` to `.env` and change what you need there. **This repository is
+public: never commit `.env`.** These are all the variables in it.
 
-| Variable | Purpose |
-| --- | --- |
-| `ADRAL_API_KEY` | Turns the AI on |
-| `ADRAL_API_BASE_URL` | Adral Developer API. Default `https://adral.ai/api/v1` |
-| `ADRAL_MODEL` | Default `adral/fast` |
-| `ALLOWED_HOSTS` | Extra host names the server answers to |
-| `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | For voice, in a later version |
+| API keys | Purpose | Default | With Docker |
+| --- | --- | --- | --- |
+| `ADRAL_API_KEY` | Turns the AI on. From adral.ai, under Profile, API keys | none | Yes |
+| `LIVEKIT_API_KEY` | For voice, in a later version | none | Passed on, but nothing uses it yet |
+| `LIVEKIT_API_SECRET` | For voice, in a later version | none | Passed on, but nothing uses it yet |
 
-`.env.example` lists the rest. **This repository is public: never commit `.env`.**
+| Services | Purpose | Default | With Docker |
+| --- | --- | --- | --- |
+| `ADRAL_API_BASE_URL` | Address of the Adral Developer API | `https://adral.ai/api/v1` | Yes |
+| `ADRAL_MODEL` | Adral model that answers | `adral/fast` | Yes |
+| `LIVEKIT_URL` | For voice, in a later version | none | Passed on, but nothing uses it yet |
+| `SEARCH_URL` | Where `search` goes; the query is added at the end | `https://en.wikipedia.org/w/index.php?fulltext=1&ns0=1&search=` | Yes |
+
+| Server | Purpose | Default | With Docker |
+| --- | --- | --- | --- |
+| `ALLOWED_HOSTS` | Extra host names to answer to, separated by commas | none (always this computer's own) | Yes |
+| `LOG_LEVEL` | `fatal`, `error`, `warn`, `info`, `debug`, `trace` or `silent` | `info` | Yes |
+| `WEB_PORT` | Port the app opens on with Docker | `5173` | Yes, and only there |
+| `PORT` | Server port | `3001` | No: always `3001`, inside its container |
+| `HOST` | Address the server listens on | `127.0.0.1` | No: always `0.0.0.0`, inside its container |
+
+| Browser | Purpose | Default | With Docker |
+| --- | --- | --- | --- |
+| `BROWSER_MODE` | `local`, or `docker` for the browser in a container | `local` | No: always `docker` |
+| `BROWSER_ENABLED` | `false`: actions are planned but not carried out | `true` | No: always `true` |
+| `BROWSER_EXECUTABLE` | A Chromium to use instead of Playwright's (isolated browser) | none | No: the container has its own |
+| `BRIDGE_ENABLED` | `false`: your own Chrome can't be connected | `true` | No: your own Chrome is never connected |
+| `BROWSER_MAX_SESSIONS` | Conversations that can use a browser at once (1 to 20) | `3` | Yes |
+| `BROWSER_MAX_TABS` | Tabs a conversation can have open in the isolated browser (1 to 20) | `4` | No: not used there |
+| `BROWSER_IDLE_SECONDS` | Release an unused browser after this long (10 to 86400) | `600` | Yes |
+| `BROWSER_DISCONNECT_SECONDS` | Release a browser nobody is watching after this long (1 to 3600) | `60` | No: always `60` |
+| `BROWSER_ACTION_SECONDS` | Longest a click, typing or reading may take (1 to 60) | `8` | No: always `8` |
+| `BROWSER_NAVIGATION_SECONDS` | Longest a page may take to open (1 to 120) | `20` | No: always `20` |
+| `BROWSER_FRAME_MS` | Shortest time between live pictures, in milliseconds (30 to 5000) | `150` | No: always `150` |
+| `BROWSER_MAX_STEPS` | Actions allowed for each message (1 to 100) | `25` | No: always `25` |
+| `APPROVAL_SECONDS` | How long an approval waits for your answer (5 to 600) | `60` | Yes |
+
+A blank value means the default, and so does a number outside the range given. An invalid `ADRAL_API_KEY` or
+`ADRAL_API_BASE_URL` turns the AI off until it is corrected. Where the last column says *No*, the variable works
+only without Docker, and setting it in `.env` changes nothing in the containers.
 
 ## Run locally
 
@@ -82,11 +115,11 @@ pnpm build
 
 ## Run with Docker
 
-Put `ADRAL_API_KEY` in `.env`, then:
+```
+docker compose up
+```
 
-```
-docker compose up --build
-```
+Add `--build` after a `git pull`. For AI, put `ADRAL_API_KEY` in `.env` first.
 
 Open http://localhost:5173. Stop `pnpm dev` first, or set `WEB_PORT`: both use 5173. How it works, and what
 has not been verified, is in [docker/README.md](docker/README.md).
